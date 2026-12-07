@@ -2101,12 +2101,16 @@ if (process.env.NODE_ENV !== "production") {
 }
 
 // Start HTTP server immediately so port 3000 and /api/health are ready right away
-const server = app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Server running on http://localhost:${PORT} [${process.env.NODE_ENV || 'development'}]`);
-});
+if (process.env.VERCEL !== "1") {
+  const server = app.listen(PORT, "0.0.0.0", () => {
+    console.log(
+      `Server running on http://localhost:${PORT} [${process.env.NODE_ENV || "development"}]`
+    );
+  });
 
-server.on("error", (err) => {
-  console.error("Failed to start server:", err);
-});
+  server.on("error", (err) => {
+    console.error("Failed to start server:", err);
+  });
+}
 
 export default app;
