@@ -1,0 +1,507 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Stationery product information",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "price": { "type": "number" },
+        "originalPrice": { "type": "number" },
+        "image": { "type": "string" },
+        "category": { "type": "string" },
+        "subCategory": { "type": "string" },
+        "brand": { "type": "string" },
+        "isHot": { "type": "boolean" },
+        "isFlashSale": { "type": "boolean" },
+        "isNew": { "type": "boolean" },
+        "soldCount": { "type": "number" },
+        "totalStock": { "type": "number" },
+        "rating": { "type": "number" },
+        "reviews": { "type": "number" },
+        "description": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "price", "category"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product category",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "icon": { "type": "string" },
+        "color": { "type": "string" },
+        "image": { "type": "string" },
+        "banner": { "type": "string" },
+        "subCategories": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["name"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderCode": { "type": "string" },
+        "isGuest": { "type": "boolean" },
+        "userId": { "type": "string" },
+        "customer": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "phone": { "type": "string" },
+            "address": { "type": "string" },
+            "note": { "type": "string" },
+            "voucher": { "type": "string" },
+            "shippingVoucher": { "type": "string" },
+            "paymentMethod": { "type": "string" },
+            "shippingMethod": { "type": "string" },
+            "useCoins": { "type": "boolean" }
+          }
+        },
+        "items": { "type": "array" },
+        "voucherId": { "type": "string" },
+        "shippingVoucherId": { "type": "string" },
+        "voucherCode": { "type": "string" },
+        "shippingVoucherCode": { "type": "string" },
+        "total": { "type": "number" },
+        "discount": { "type": "number" },
+        "productDiscount": { "type": "number" },
+        "shippingDiscount": { "type": "number" },
+        "shipping": { "type": "number" },
+        "coinsUsed": { "type": "number" },
+        "earnedCoins": { "type": "number" },
+        "status": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "paymentStatus": { "type": "string" },
+        "paymentTransferContent": { "type": "string" },
+        "paidAt": { "type": "string", "format": "date-time" },
+        "paymentVerifiedBy": { "type": "string" },
+        "paymentVerificationType": { "type": "string" },
+        "bankSnapshot": {
+          "type": "object",
+          "properties": {
+            "bankCode": { "type": "string" },
+            "bankName": { "type": "string" },
+            "bankAccountNumber": { "type": "string" },
+            "bankAccountHolder": { "type": "string" },
+            "qrCode": { "type": "string" },
+            "qrMode": { "type": "string" }
+          }
+        },
+        "handledByUid": { "type": "string" },
+        "handledByName": { "type": "string" },
+        "handledByEmail": { "type": "string" },
+        "handledByRole": { "type": "string" },
+        "lastAction": { "type": "string" },
+        "staffActionHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customer", "items", "total", "status"]
+    },
+    "PendingPayment": {
+      "title": "PendingPayment",
+      "description": "Pre-order bank/QR transfer awaiting payment verification (not counted as paid or created as an order until confirmed)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "paymentCode": { "type": "string" },
+        "orderCode": { "type": "string" },
+        "isGuest": { "type": "boolean" },
+        "userId": { "type": "string" },
+        "customer": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "phone": { "type": "string" },
+            "address": { "type": "string" },
+            "fullAddress": { "type": "string" },
+            "note": { "type": "string" },
+            "voucher": { "type": "string" },
+            "shippingVoucher": { "type": "string" },
+            "paymentMethod": { "type": "string" },
+            "shippingMethod": { "type": "string" },
+            "useCoins": { "type": "boolean" }
+          }
+        },
+        "items": { "type": "array" },
+        "total": { "type": "number" },
+        "discount": { "type": "number" },
+        "productDiscount": { "type": "number" },
+        "shippingDiscount": { "type": "number" },
+        "shipping": { "type": "number" },
+        "coinsUsed": { "type": "number" },
+        "earnedCoins": { "type": "number" },
+        "voucherId": { "type": "string" },
+        "shippingVoucherId": { "type": "string" },
+        "voucherCode": { "type": "string" },
+        "shippingVoucherCode": { "type": "string" },
+        "status": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "paymentStatus": { "type": "string" },
+        "paymentTransferContent": { "type": "string" },
+        "orderCreated": { "type": "boolean" },
+        "orderId": { "type": "string" },
+        "paidAt": { "type": "string", "format": "date-time" },
+        "paymentVerifiedBy": { "type": "string" },
+        "paymentVerificationType": { "type": "string" },
+        "bankSnapshot": {
+          "type": "object",
+          "properties": {
+            "bankCode": { "type": "string" },
+            "bankName": { "type": "string" },
+            "bankAccountNumber": { "type": "string" },
+            "bankAccountHolder": { "type": "string" },
+            "qrCode": { "type": "string" },
+            "qrMode": { "type": "string" }
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentCode", "customer", "items", "total", "status", "paymentStatus", "orderCreated"]
+    },
+    "User": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "coins": { "type": "number" },
+        "cart": { "type": "array" },
+        "role": { "type": "string" },
+        "isLocked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "lastLoginMethod": { "type": "string" },
+        "loginCount": { "type": "number" },
+        "birthday": { "type": "string" },
+        "birthdayLastChangedAt": { "type": "string" },
+        "birthdayNextChangeAt": { "type": "string" },
+        "birthdayVoucherClaimedYears": { "type": "array", "items": { "type": "number" } },
+        "seenGreetingKeys": { "type": "array", "items": { "type": "string" } },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "tabs": { "type": "array", "items": { "type": "string" } },
+            "actions": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      },
+      "required": ["uid"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "System activity log",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "orderId": { "type": "string" },
+        "action": { "type": "string" },
+        "details": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "action", "timestamp"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Product review",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "rating": { "type": "number" },
+        "comment": { "type": "string" },
+        "date": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Settings": {
+      "title": "Settings",
+      "description": "App global settings",
+      "type": "object",
+      "properties": {
+        "logo": { "type": "string" },
+        "loginBanner": { "type": "string" },
+        "loginBannerText": { "type": "string" },
+        "mascotImage": { "type": "string" },
+        "mascotText": { "type": "string" },
+        "bankCode": { "type": "string" },
+        "bankName": { "type": "string" },
+        "bankAccountNumber": { "type": "string" },
+        "bankAccountHolder": { "type": "string" },
+        "qrCode": { "type": "string" },
+        "qrMode": { "type": "string" }
+      }
+    },
+    "PhoneLookup": {
+      "title": "PhoneLookup",
+      "description": "Customer phone to email and UID mapping",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "uid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid"]
+    },
+    "StaffPhoneLookup": {
+      "title": "StaffPhoneLookup",
+      "description": "Seller/staff phone login mapping isolated from customer accounts",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "uid": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "role": { "type": "string" },
+        "staffRole": { "type": "string" },
+        "roleGroupId": { "type": "string" },
+        "isLocked": { "type": "boolean" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid"]
+    },
+    "StaffEmailLookup": {
+      "title": "StaffEmailLookup",
+      "description": "Isolated staff/admin email lookup directory for seller channel",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "uid": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "role": { "type": "string" },
+        "staffRole": { "type": "string" },
+        "roleGroupId": { "type": "string" },
+        "registeredBy": { "type": "string" },
+        "isRootAdmin": { "type": "boolean" },
+        "isLocked": { "type": "boolean" },
+        "status": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email"]
+    },
+    "StaffPasswordResetRequest": {
+      "title": "StaffPasswordResetRequest",
+      "description": "Staff seller-channel password reset requests pending Admin verification and approval",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "identifierEntered": { "type": "string" },
+        "requesterNote": { "type": "string" },
+        "status": { "type": "string" },
+        "staffUid": { "type": "string" },
+        "staffCode": { "type": "string" },
+        "staffName": { "type": "string" },
+        "staffRole": { "type": "string" },
+        "registeredBy": { "type": "string" },
+        "verifiedEmail": { "type": "string" },
+        "verifiedPhone": { "type": "string" },
+        "deliveryChannel": { "type": "string" },
+        "deliveryTarget": { "type": "string" },
+        "resetToken": { "type": "string" },
+        "resetTokenExpiresAt": { "type": "string", "format": "date-time" },
+        "resetUrl": { "type": "string" },
+        "simulatedDelivery": { "type": "object" },
+        "approvedBy": { "type": "string" },
+        "approvedAt": { "type": "string", "format": "date-time" },
+        "rejectedBy": { "type": "string" },
+        "rejectedAt": { "type": "string", "format": "date-time" },
+        "rejectionReason": { "type": "string" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "usedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["identifierEntered", "status", "createdAt"]
+    },
+    "EmailLookup": {
+      "title": "EmailLookup",
+      "description": "Email to phone and profile mapping",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "name": { "type": "string" },
+        "uid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email"]
+    },
+    "PasswordReset": {
+      "title": "PasswordReset",
+      "description": "Verified password reset credential records",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "hash": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "uid": { "type": "string" }
+      },
+      "required": ["email", "hash"]
+    },
+    "FlashSale": {
+      "title": "FlashSale",
+      "description": "Flash sale campaign item",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "productImage": { "type": "string" },
+        "originalPrice": { "type": "number" },
+        "flashPrice": { "type": "number" },
+        "saleQuantity": { "type": "number" },
+        "soldCount": { "type": "number" },
+        "startTime": { "type": "string", "format": "date-time" },
+        "endTime": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "flashPrice"]
+    },
+    "FlashSaleConfig": {
+      "title": "FlashSaleConfig",
+      "description": "Flash sale countdown and schedule configuration",
+      "type": "object",
+      "properties": {
+        "isActive": { "type": "boolean" },
+        "durationHours": { "type": "number" },
+        "durationMinutes": { "type": "number" },
+        "endTime": { "type": "string" },
+        "autoRepeat": { "type": "boolean" },
+        "repeatIntervalHours": { "type": "number" },
+        "lastResetAt": { "type": "string" }
+      }
+    },
+    "StaffRoleGroups": {
+      "title": "StaffRoleGroups",
+      "description": "Synchronized RBAC staff role groups and permissions configuration",
+      "type": "object",
+      "properties": {
+        "groups": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Voucher": {
+      "title": "Voucher",
+      "description": "Promotion voucher for either product discounts or shipping fee discounts",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "code": { "type": "string" },
+        "name": { "type": "string" },
+        "voucherType": { "type": "string" },
+        "discountType": { "type": "string" },
+        "discount": { "type": "number" },
+        "discountPercent": { "type": "number" },
+        "maxDiscountLimit": { "type": "boolean" },
+        "maxDiscount": { "type": "number" },
+        "minOrder": { "type": "number" },
+        "maxUsage": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "status": { "type": "string" }
+      },
+      "required": ["code"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": "Product",
+      "description": "Collection of products"
+    },
+    "/categories/{categoryId}": {
+      "schema": "Category",
+      "description": "Collection of categories"
+    },
+    "/orders/{orderId}": {
+      "schema": "Order",
+      "description": "Collection of orders"
+    },
+    "/pending_payments/{paymentId}": {
+      "schema": "PendingPayment",
+      "description": "Pre-order QR/bank transfers awaiting verification before becoming official orders"
+    },
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Collection of user profiles"
+    },
+    "/activity_logs/{logId}": {
+      "schema": "ActivityLog",
+      "description": "System activity logs"
+    },
+    "/reviews/{reviewId}": {
+      "schema": "Review",
+      "description": "Product reviews"
+    },
+    "/settings/global": {
+      "schema": "Settings",
+      "description": "Global app settings"
+    },
+    "/settings/flash_sale": {
+      "schema": "FlashSaleConfig",
+      "description": "Flash sale timer and configuration"
+    },
+    "/settings/staff_role_groups": {
+      "schema": "StaffRoleGroups",
+      "description": "Role groups and RBAC permissions configuration for shop staff"
+    },
+    "/settings/coin_settings": {
+      "schema": "Settings",
+      "description": "Coin accumulation and redemption configuration"
+    },
+    "/settings/greeting_cards_config": {
+      "schema": "Settings",
+      "description": "Automated online greeting cards configuration (birthday, anniversary, VIP tier, holidays)"
+    },
+    "/settings/tier_thresholds": {
+      "schema": "Settings",
+      "description": "Customer membership tier spending thresholds"
+    },
+    "/flash_sales/{saleId}": {
+      "schema": "FlashSale",
+      "description": "Flash sale products collection"
+    },
+    "/phone_lookup/{phone}": {
+      "schema": "PhoneLookup",
+      "description": "Customer phone lookup directory"
+    },
+    "/staff_phone_lookup/{phone}": {
+      "schema": "StaffPhoneLookup",
+      "description": "Isolated staff phone lookup directory for seller channel"
+    },
+    "/staff_email_lookup/{emailKey}": {
+      "schema": "StaffEmailLookup",
+      "description": "Isolated staff/admin email lookup directory for seller channel"
+    },
+    "/staff_password_reset_requests/{requestId}": {
+      "schema": "StaffPasswordResetRequest",
+      "description": "Staff password reset requests requiring Admin approval before reset link delivery"
+    },
+    "/email_lookup/{emailKey}": {
+      "schema": "EmailLookup",
+      "description": "Email lookup directory"
+    },
+    "/password_resets/{resetKey}": {
+      "schema": "PasswordReset",
+      "description": "Password reset directory"
+    },
+    "/vouchers/{voucherId}": {
+      "schema": "Voucher",
+      "description": "Shop promotion vouchers (product discounts and shipping fee discounts)"
+    }
+  }
+}

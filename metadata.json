@@ -1,0 +1,6 @@
+{
+  "name": "Shop Sinh Viên",
+  "description": "Cửa hàng đồ dùng học tập Shop Sinh Viên - Thế giới văn phòng phẩm hồng pastel dễ thương cho học sinh, sinh viên.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

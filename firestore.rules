@@ -1,0 +1,334 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Global Helper Functions
+    // ===============================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Auth tokens NEVER contain custom claims in this environment.
+    // We check via document lookup OR hardcoded emails for initial setup.
+    function isEmailAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == "dinhthinguyetnga.11a6hd@gmail.com" ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.email == "dinhthinguyetnga.11a6hd@gmail.com")
+      );
+    }
+
+    function getRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isEmailAdmin() || (
+        isSignedIn() && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+        (getRole() in ['Nhân viên', 'staff', 'employee', 'superAdmin', 'admin', 'quản trị viên', 'Quản trị viên'])
+      );
+    }
+
+    function isSuperAdmin() {
+      return isEmailAdmin() || (
+        isSignedIn() && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+        (getRole() in ['superAdmin', 'admin', 'quản trị viên'])
+      );
+    }
+
+    function isStaff() {
+      return isSignedIn() && 
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+             (getRole() in ['Nhân viên', 'staff', 'employee']);
+    }
+
+    // Re-linking for backward compatibility if used in rules
+    function isAnyAdmin() {
+      return isAdmin();
+    }
+
+    function isValidPhoneUid(id) {
+      return id is string && id.matches('^phone_[0-9]{9,11}$');
+    }
+
+    function isPhoneUserOwner(userId) {
+      return isValidPhoneUid(userId) ||
+             (userId is string && userId != 'guest' &&
+              exists(/databases/$(database)/documents/users/$(userId)) &&
+              (get(/databases/$(database)/documents/users/$(userId)).data.registeredBy == 'phone' ||
+               (get(/databases/$(database)/documents/users/$(userId)).data.email is string &&
+                (get(/databases/$(database)/documents/users/$(userId)).data.email.matches('^.*@phone\\.hanachibi\\.vn$') ||
+                 get(/databases/$(database)/documents/users/$(userId)).data.email.matches('^.*@phone\\.shopsinhvien\\.vn$')))));
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid']) &&
+             data.uid is string &&
+             (!('email' in data) || data.email == '' || data.email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$'));
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['name', 'price', 'category']) &&
+             data.name is string && data.name.size() <= 200 &&
+             data.price is number && data.price >= 0;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll(['customer', 'items', 'total', 'status']) &&
+             data.total is number && data.total >= 0 &&
+             data.status is string;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /test/connection {
+      allow read: if true;
+    }
+
+    match /products/{productId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidProduct(incoming());
+      allow update: if (isAdmin() && isValidProduct(incoming())) || 
+                       (isSignedIn() && incoming().diff(existing()).affectedKeys().hasOnly(['reviewsList', 'rating', 'reviews']));
+      allow delete: if isAdmin();
+    }
+
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    function userUnchangedPrivileges() {
+      return (!('role' in incoming()) || !('role' in existing()) || incoming().role == existing().role) &&
+             (!('isLocked' in incoming()) || !('isLocked' in existing()) || incoming().isLocked == existing().isLocked);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAnyAdmin() || isSignedIn() || (isValidPhoneUid(userId) && resource.data.registeredBy == 'phone');
+      allow list: if isAnyAdmin() || isSignedIn() || resource.data.registeredBy == 'phone';
+      allow create: if (isOwner(userId) && isValidUser(incoming())) ||
+                       isAnyAdmin() ||
+                       (isValidPhoneUid(userId) && isValidUser(incoming()) &&
+                        incoming().uid == userId &&
+                        incoming().registeredBy == 'phone' &&
+                        incoming().role == 'user' &&
+                        (!('coins' in incoming()) || incoming().coins == 0) &&
+                        (!('email' in incoming()) || incoming().email == ''));
+      allow update: if (isOwner(userId) && userUnchangedPrivileges()) ||
+                       isSuperAdmin() ||
+                       (isStaff() && request.auth.uid != userId &&
+                        (!('role' in existing()) || !(existing().role in ['admin', 'superAdmin'])) &&
+                        !('isRootAdmin' in existing() && existing().isRootAdmin == true) &&
+                        (!('role' in incoming()) || incoming().role in ['Nhân viên', 'staff', 'employee', 'user']) &&
+                        !('isRootAdmin' in incoming() && incoming().isRootAdmin == true)) ||
+                       ((isValidPhoneUid(userId) || existing().registeredBy == 'phone') &&
+                        existing().role == 'user' &&
+                        incoming().role == 'user' &&
+                        userUnchangedPrivileges() &&
+                        (!('email' in incoming()) || incoming().email == '' || incoming().email == existing().email) &&
+                        (!('coins' in incoming()) || !('coins' in existing()) || incoming().coins == existing().coins || (incoming().coins is number && incoming().coins >= 0 && incoming().coins <= existing().coins + 5000)));
+      allow delete: if isSuperAdmin() ||
+                       (isStaff() && request.auth.uid != userId &&
+                        (!('role' in resource.data) || !(resource.data.role in ['admin', 'superAdmin'])) &&
+                        !('isRootAdmin' in resource.data && resource.data.isRootAdmin == true)) ||
+                       (isSignedIn() && resource.data.email == request.auth.token.email && resource.data.isPendingInvite == true);
+    }
+
+    match /activity_logs/{logId} {
+      allow get: if isAnyAdmin();
+      allow list: if isAnyAdmin();
+      allow create: if isSignedIn();
+      allow delete: if isSuperAdmin();
+      allow update: if false;
+    }
+
+    function paymentStatusUnchanged() {
+      return (!('paymentStatus' in incoming()) || ('paymentStatus' in existing() && incoming().paymentStatus == existing().paymentStatus)) &&
+             (!('paidAt' in incoming()) || ('paidAt' in existing() && incoming().paidAt == existing().paidAt)) &&
+             (!('paymentVerifiedBy' in incoming()) || ('paymentVerifiedBy' in existing() && incoming().paymentVerifiedBy == existing().paymentVerifiedBy)) &&
+             (!('paymentVerificationType' in incoming()) || ('paymentVerificationType' in existing() && incoming().paymentVerificationType == existing().paymentVerificationType));
+    }
+
+    match /orders/{orderId} {
+      allow get: if isAnyAdmin() || 
+                    (isSignedIn() && resource.data.userId == request.auth.uid) || 
+                    resource.data.userId == 'guest' ||
+                    ('orderCode' in resource.data) ||
+                    ('customer' in resource.data && resource.data.customer.phone is string);
+      allow list: if isAnyAdmin() || 
+                     (isSignedIn() && resource.data.userId == request.auth.uid) || 
+                     resource.data.userId == 'guest' ||
+                     ('orderCode' in resource.data) ||
+                     ('customer' in resource.data && resource.data.customer.phone is string);
+      allow create: if isValidOrder(incoming()) && (
+        (isSignedIn() && incoming().userId == request.auth.uid) ||
+        incoming().userId == 'guest' ||
+        isPhoneUserOwner(incoming().userId)
+      ) && (!('paymentStatus' in incoming()) || incoming().paymentStatus == 'pending' || isAnyAdmin());
+      allow update: if isAnyAdmin() || 
+                       (isSignedIn() && isOwner(resource.data.userId) && paymentStatusUnchanged()) ||
+                       (isSignedIn() && resource.data.userId == 'guest' && incoming().userId == request.auth.uid && paymentStatusUnchanged()) ||
+                       (isPhoneUserOwner(resource.data.userId) && paymentStatusUnchanged()) ||
+                       (resource.data.userId == 'guest' && paymentStatusUnchanged() && (
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receivedAt', 'deliveredAt']) && incoming().status == 'Đã giao') ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelledBy', 'cancelReason', 'outOfStockItems']) && incoming().status == 'Đã hủy' && existing().status in ['Chờ xác nhận', 'Chờ lấy hàng']) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['status']) && incoming().status == 'Trả hàng') ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['customer']) && existing().status == 'Chờ xác nhận') ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['items', 'total']) && existing().status == 'Chờ xác nhận')
+                       )) ||
+                       (paymentStatusUnchanged() &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelledBy', 'cancelReason', 'outOfStockItems']) &&
+                        incoming().status == 'Đã hủy' &&
+                        incoming().cancelledBy == 'Khách hàng' &&
+                        existing().status in ['Chờ xác nhận', 'Chờ lấy hàng']);
+      allow delete: if isAnyAdmin();
+    }
+
+    function isValidPendingPayment(data) {
+      return isValidOrder(data) &&
+             data.paymentCode is string &&
+             data.paymentStatus in ['unpaid', 'paid', 'cancelled'] &&
+             data.orderCreated is bool;
+    }
+
+    match /pending_payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (
+        isAnyAdmin() ||
+        (isSignedIn() && resource.data.userId == request.auth.uid) ||
+        isPhoneUserOwner(resource.data.userId) ||
+        resource.data.userId == 'guest'
+      );
+      allow list: if isAnyAdmin() ||
+                     (isSignedIn() && resource.data.userId == request.auth.uid) ||
+                     isValidPhoneUid(resource.data.userId) ||
+                     resource.data.userId == 'guest';
+      allow create: if isValidId(paymentId) && isValidPendingPayment(incoming()) && (
+        (isSignedIn() && incoming().userId == request.auth.uid) ||
+        isPhoneUserOwner(incoming().userId) ||
+        incoming().userId == 'guest'
+      ) && incoming().paymentStatus == 'unpaid' && incoming().orderCreated == false;
+      allow update: if isAnyAdmin() || (
+        isValidId(paymentId) && (
+          (isSignedIn() && resource.data.userId == request.auth.uid && incoming().userId == request.auth.uid) ||
+          (isPhoneUserOwner(resource.data.userId) && incoming().userId == resource.data.userId) ||
+          resource.data.userId == 'guest'
+        ) && incoming().paymentStatus == resource.data.paymentStatus && incoming().orderCreated == resource.data.orderCreated
+      );
+      allow delete: if isAnyAdmin() || (
+        isValidId(paymentId) &&
+        resource.data.paymentStatus == 'unpaid' &&
+        resource.data.orderCreated == false && (
+          (isSignedIn() && resource.data.userId == request.auth.uid) ||
+          isPhoneUserOwner(resource.data.userId) ||
+          resource.data.userId == 'guest'
+        )
+      );
+    }
+
+    match /vouchers/{voucherId} {
+      allow read: if true;
+      allow write: if isAnyAdmin() || isSignedIn() || incoming().diff(existing()).affectedKeys().hasOnly(['usedCount']);
+    }
+
+    match /flash_sales/{saleId} {
+      allow read: if true;
+      allow write: if isAnyAdmin() || isSignedIn();
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if (isSignedIn() && incoming().userId == request.auth.uid) || isPhoneUserOwner(incoming().userId);
+      allow update, delete: if isAdmin();
+    }
+
+    match /return_requests/{requestId} {
+      allow get: if (isSignedIn() && (resource.data.userId == request.auth.uid || isAnyAdmin())) || isPhoneUserOwner(resource.data.userId);
+      allow list: if (isSignedIn() && (resource.data.userId == request.auth.uid || isAnyAdmin())) || isValidPhoneUid(resource.data.userId);
+      allow create: if (isSignedIn() && incoming().userId == request.auth.uid) || isPhoneUserOwner(incoming().userId);
+      allow update: if isAnyAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid && incoming().userId == request.auth.uid) || (isPhoneUserOwner(resource.data.userId) && incoming().userId == resource.data.userId);
+      allow delete: if isAnyAdmin();
+    }
+
+    match /phone_lookup/{phone} {
+      allow read: if true;
+      allow create, update: if true;
+      allow delete: if isAnyAdmin();
+    }
+
+    match /staff_phone_lookup/{phone} {
+      allow get: if isValidId(phone);
+      allow list: if isAnyAdmin();
+      allow create, update, delete: if isAnyAdmin();
+    }
+
+    match /staff_email_lookup/{emailKey} {
+      allow get: if isValidId(emailKey);
+      allow list: if isAnyAdmin();
+      allow create, update, delete: if isAnyAdmin();
+    }
+
+    match /staff_password_reset_requests/{requestId} {
+      allow get: if isSuperAdmin() || (isValidId(requestId) && requestId.size() >= 16);
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(requestId) &&
+                       requestId.size() >= 16 &&
+                       incoming().status == 'pending' &&
+                       incoming().identifierEntered is string &&
+                       incoming().identifierEntered.size() >= 3 &&
+                       incoming().identifierEntered.size() <= 200 &&
+                       (!('resetToken' in incoming()) || incoming().resetToken == '') &&
+                       (!('approvedBy' in incoming()) || incoming().approvedBy == '');
+      allow update: if isSuperAdmin() || (
+                       isValidId(requestId) &&
+                       requestId.size() >= 16 &&
+                       existing().status == 'approved' &&
+                       incoming().status == 'completed' &&
+                       incoming().resetToken == existing().resetToken &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedAt', 'usedAt', 'updatedAt'])
+                     );
+      allow delete: if isSuperAdmin();
+    }
+
+    match /email_lookup/{emailKey} {
+      allow read: if true;
+      allow create, update: if true;
+      allow delete: if isAnyAdmin();
+    }
+
+    match /password_resets/{resetKey} {
+      allow read: if true;
+      allow create, update: if true;
+      allow delete: if isAnyAdmin();
+    }
+  }
+}

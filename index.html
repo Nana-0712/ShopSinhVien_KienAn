@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shop Sinh Viên</title>
+    <meta name="description" content="Cửa hàng đồ dùng học tập Shop Sinh Viên - Thế giới văn phòng phẩm hồng pastel dễ thương cho học sinh, sinh viên." />
+    <meta property="og:title" content="Shop Sinh Viên" />
+    <meta property="og:description" content="Cửa hàng đồ dùng học tập Shop Sinh Viên - Thế giới văn phòng phẩm hồng pastel dễ thương cho học sinh, sinh viên." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800;900&family=Dancing+Script:wght@700&family=Quicksand:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Outfit:wght@300;400;500;600;700&display=swap" media="print" onload="this.media='all'" />
+    <noscript>
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800;900&family=Dancing+Script:wght@700&family=Quicksand:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Outfit:wght@300;400;500;600;700&display=swap" />
+    </noscript>
+  </head>
+  <body>
+    <div id="root">
+      <div id="pre-mount-loader" style="min-height:100vh;background:#fffcfd;font-family:system-ui,-apple-system,sans-serif;color:#831843;">
+        <div style="background:#be185d;color:#fff;font-size:12px;font-weight:700;padding:8px 16px;text-align:center;letter-spacing:0.02em;">
+          Shop Sinh Viên — Văn phòng phẩm &amp; đồ dùng học tập pastel
+        </div>
+        <div style="background:#fff;border-bottom:1px solid #fce7f3;padding:12px 16px;">
+          <div style="max-width:1120px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <div style="width:36px;height:36px;border-radius:12px;background:#fdf2f8;border:1px solid #fbcfe8;"></div>
+              <div style="font-size:16px;font-weight:800;color:#9d174d;">Shop Sinh Viên</div>
+            </div>
+            <div style="flex:1;max-width:440px;height:36px;border-radius:9999px;background:#fdf2f8;border:1px solid #fbcfe8;"></div>
+            <div style="display:flex;gap:8px;">
+              <div style="width:76px;height:34px;border-radius:12px;background:#fdf2f8;"></div>
+              <div style="width:36px;height:34px;border-radius:12px;background:#fdf2f8;"></div>
+            </div>
+          </div>
+        </div>
+        <div style="max-width:1120px;margin:16px auto 0;padding:0 16px;">
+          <div style="display:flex;align-items:center;gap:12px;background:#fdf2f8;border:1px solid #fbcfe8;border-radius:16px;padding:14px 18px;">
+            <div style="width:24px;height:24px;flex-shrink:0;border:3px solid #fbcfe8;border-top-color:#db2777;border-radius:9999px;animation:spin 0.8s linear infinite;"></div>
+            <div>
+              <p style="margin:0;font-size:14px;font-weight:800;color:#9d174d;">Đang tải giao diện Shop Sinh Viên...</p>
+              <p style="margin:2px 0 0;font-size:12px;color:#be185d;">Hệ thống đang chuẩn bị danh mục sản phẩm và gian hàng cho bạn.</p>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;margin-top:16px;">
+            <div style="height:210px;border-radius:16px;background:#fff;border:1px solid #fce7f3;"></div>
+            <div style="height:210px;border-radius:16px;background:#fff;border:1px solid #fce7f3;"></div>
+            <div style="height:210px;border-radius:16px;background:#fff;border:1px solid #fce7f3;"></div>
+            <div style="height:210px;border-radius:16px;background:#fff;border:1px solid #fce7f3;"></div>
+          </div>
+        </div>
+      </div>
+      <style>@keyframes spin{to{transform:rotate(360deg)}}</style>
+    </div>
+    <script>
+      (function () {
+        window.__lastAppError = '';
+        var clearTempUiState = function () {
+          try {
+            if (window.localStorage) {
+              ['shop_admin_view', 'hanachibi_admin_view', 'shop_admin_tab', 'hanachibi_show_cart', 'hanachibi_show_checkout', 'hanachibi_order_status', 'shop_shipping_config', 'hanachibi_flash_sale_config'].forEach(function (k) {
+                try { window.localStorage.removeItem(k); } catch (e) {}
+              });
+            }
+          } catch (e) {}
+        };
+        var renderRecovery = function (targetRoot, detail) {
+          if (!targetRoot) return;
+          targetRoot.innerHTML =
+            '<div style="min-height:100vh;display:flex;align-items:flex-start;justify-content:center;background:#fffcfd;padding:48px 24px 24px;font-family:system-ui,-apple-system,sans-serif;">' +
+              '<div style="max-width:440px;width:100%;background:#fff;border:1px solid #fbcfe8;border-radius:20px;padding:28px;text-align:center;box-shadow:0 10px 30px rgba(219,39,119,0.08);">' +
+                '<h2 style="margin:0 0 8px;font-size:18px;font-weight:800;color:#111827;">Không thể tải giao diện trang web</h2>' +
+                '<p style="margin:0 0 16px;font-size:13px;color:#4b5563;line-height:1.5;">Vui lòng bấm tải lại trang hoặc đặt lại dữ liệu tạm nếu trang bị kẹt phiên cũ.</p>' +
+                (detail ? '<div style="margin:0 0 16px;padding:10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;font-size:11px;font-family:monospace;color:#4b5563;word-break:break-word;text-align:left;">' + String(detail).replace(/</g, '&lt;') + '</div>' : '') +
+                '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">' +
+                  '<button onclick="window.location.reload()" style="padding:10px 18px;background:#ee4d2d;color:#fff;border:none;border-radius:12px;font-weight:700;font-size:13px;cursor:pointer;">Tải lại trang</button>' +
+                  '<button id="pre-mount-reset-btn" style="padding:10px 16px;background:#fdf2f8;color:#9d174d;border:1px solid #fbcfe8;border-radius:12px;font-weight:700;font-size:13px;cursor:pointer;">Đặt lại phiên & tải lại</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+          var resetBtn = document.getElementById('pre-mount-reset-btn');
+          if (resetBtn) {
+            resetBtn.onclick = function () {
+              clearTempUiState();
+              window.location.reload();
+            };
+          }
+        };
+        var showFallback = function (detail) {
+          var root = document.getElementById('root');
+          var loader = document.getElementById('pre-mount-loader');
+          if (!root || !loader) return;
+          renderRecovery(root, detail);
+        };
+        window.addEventListener('error', function (e) {
+          if (e && e.target && e.target !== window) {
+            var tag = e.target.tagName;
+            if (tag === 'SCRIPT') {
+              var src = e.target.src || '';
+              var isAppScript = !src || src.indexOf('/src/') !== -1 || src.indexOf('/assets/') !== -1 || src.indexOf(window.location.origin) === 0;
+              if (!isAppScript || src.indexOf('_aistudio-iframe') !== -1) {
+                return;
+              }
+              window.__lastAppError = 'Không tải được tệp khởi chạy: ' + (src || 'module script');
+              if (document.getElementById('pre-mount-loader')) {
+                showFallback(window.__lastAppError);
+              }
+            }
+            return;
+          }
+          var msg = (e && e.message) || '';
+          if (!msg || /websocket|vite|ResizeObserver|Script error/i.test(msg)) {
+            return;
+          }
+          window.__lastAppError = msg;
+          if (document.getElementById('pre-mount-loader')) {
+            showFallback(msg);
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          var reason = e && e.reason ? (e.reason.message || String(e.reason)) : '';
+          if (reason && !/websocket|vite/i.test(reason)) {
+            window.__lastAppError = reason;
+            if (document.getElementById('pre-mount-loader')) {
+              showFallback(reason);
+            }
+          }
+        });
+        window.setTimeout(function () {
+          var root = document.getElementById('root');
+          if (!root) return;
+          var loader = document.getElementById('pre-mount-loader');
+          var isBlank = !root.innerHTML.trim() || root.offsetHeight < 10 || !(root.innerText || '').trim();
+          if (loader || isBlank) {
+            renderRecovery(root, window.__lastAppError || (loader ? 'Thời gian kết nối vượt quá giới hạn.' : 'Trang không có nội dung hiển thị.'));
+          }
+        }, 10000);
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+
