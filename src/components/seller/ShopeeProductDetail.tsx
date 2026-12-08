@@ -779,14 +779,14 @@ export const ShopeeProductDetail: React.FC<ShopeeProductDetailProps> = ({
       <div className="max-w-7xl mx-auto px-6 py-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column: Form Sections */}
-          <div className="lg:col-span-8 space-y-6">
+          <div className="lg:col-span-8 min-w-0 space-y-6">
             {readOnly && (
               <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs font-bold text-amber-800 flex items-center gap-2">
                 <Info className="w-4 h-4 shrink-0 text-amber-600" />
                 <span>Bạn đang ở chế độ chỉ xem (Nhìn thấy) — không thể chỉnh sửa hoặc lưu thay đổi sản phẩm.</span>
               </div>
             )}
-            <fieldset disabled={readOnly} className="space-y-6">
+            <fieldset disabled={readOnly} className="space-y-6 min-w-0 w-full">
             
             {/* TAB 1: THÔNG TIN CƠ BẢN */}
             <div id="section-1" className="bg-white rounded-lg border border-gray-200 p-6 space-y-6 shadow-xs scroll-mt-28">
@@ -1783,7 +1783,7 @@ export const ShopeeProductDetail: React.FC<ShopeeProductDetailProps> = ({
 
                     {/* Table of Variants */}
                     {variantsList.length > 0 ? (
-                      <div className="border border-gray-200 rounded-lg overflow-x-auto">
+                      <div className="w-full max-w-full border border-gray-200 rounded-lg overflow-x-auto">
                         <table className="w-full text-left border-collapse min-w-[920px]">
                           <thead>
                             <tr className="bg-gray-50 border-b border-gray-200 text-gray-500 font-semibold text-[11px]">
@@ -2201,7 +2201,7 @@ export const ShopeeProductDetail: React.FC<ShopeeProductDetailProps> = ({
           </div>
 
           {/* Right Column: High-Fidelity Unified Preview (Matches customer store view) */}
-          <div className="lg:col-span-4 lg:sticky lg:top-20 flex flex-col max-h-[calc(100vh-120px)] bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
+          <div className="lg:col-span-4 min-w-0 lg:sticky lg:top-[112px] flex flex-col max-h-[calc(100vh-132px)] bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
             {/* Preview Header */}
             <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-gray-50">
               <div className="flex items-center gap-1.5 font-bold text-gray-900 text-xs">
