@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "../lib/motion";
 import { Product, ProductVariantItem } from "../constants";
-import { cleanImageUrl } from "../utils/helpers";
+import { cleanImageUrl, getEffectiveOriginalPrice } from "../utils/helpers";
 import { isTestReviewRecord } from "../utils/testDataFilter";
 
 interface ProductDetailViewProps {
@@ -355,33 +355,44 @@ export function ProductDetailView({
             </div>
 
             <div className="bg-gray-50 rounded-[2rem] p-6 mb-4 border border-gray-100">
-              <div className="flex items-baseline gap-4 mb-2">
-                <span className="text-4xl font-black text-primary-dark tracking-tighter">
-                  {(() => {
-                    const currentVariant = getSelectedProductVariant(productPage, productPageOptions);
-                    if (currentVariant) {
-                      return `${(currentVariant.price * productPageQuantity).toLocaleString('vi-VN')}đ`;
-                    }
-                    if (productPage.variantsList && productPage.variantsList.length > 0) {
-                      return formatProductPriceDisplay(productPage);
-                    }
-                    const basePrice = (productPage.purchaseMode === 'combo' && productPage.combos?.length
-                      ? (productPage.price * (productPageOptions['Combo'] ? parseInt(productPageOptions['Combo']) / Math.min(...productPage.combos) : 1))
-                      : productPage.price);
-                    return `${(basePrice * productPageQuantity).toLocaleString('vi-VN')}đ`;
-                  })()}
-                </span>
-                {productPage.originalPrice && (
-                  <span className="text-lg text-gray-300 line-through font-bold">
-                    {((productPage.purchaseMode === 'combo' && productPage.combos?.length ? (productPage.originalPrice * (productPageOptions['Combo'] ? parseInt(productPageOptions['Combo']) / Math.min(...productPage.combos) : 1)) : productPage.originalPrice) * productPageQuantity).toLocaleString('vi-VN')}đ
-                  </span>
-                )}
-                {productPage.originalPrice && (
-                  <span className="bg-red-500 text-white text-[10px] font-black px-2 py-1 rounded-md mb-2">
-                    -{Math.round((1 - productPage.price / productPage.originalPrice) * 100)}%
-                  </span>
-                )}
-              </div>
+              {(() => {
+                const currentVariant = getSelectedProductVariant(productPage, productPageOptions);
+                const comboMultiplier = (productPage.purchaseMode === 'combo' && productPage.combos?.length && productPageOptions['Combo'])
+                  ? (parseInt(productPageOptions['Combo']) / Math.min(...productPage.combos))
+                  : 1;
+                const activeUnitPrice = currentVariant
+                  ? (Number(currentVariant.price) || 0)
+                  : ((Number(productPage.price) || 0) * comboMultiplier);
+                const effectiveOrig = getEffectiveOriginalPrice(productPage, currentVariant, activeUnitPrice);
+                const scaledOrig = effectiveOrig > 0
+                  ? (currentVariant ? effectiveOrig : effectiveOrig * comboMultiplier) * productPageQuantity
+                  : 0;
+                const discountPct = effectiveOrig > activeUnitPrice && activeUnitPrice > 0
+                  ? Math.round((1 - activeUnitPrice / effectiveOrig) * 100)
+                  : 0;
+
+                return (
+                  <div className="flex items-baseline gap-4 mb-2">
+                    <span className="text-4xl font-black text-primary-dark tracking-tighter">
+                      {currentVariant
+                        ? `${(activeUnitPrice * productPageQuantity).toLocaleString('vi-VN')}đ`
+                        : (productPage.variantsList && productPage.variantsList.length > 0)
+                          ? formatProductPriceDisplay(productPage)
+                          : `${(activeUnitPrice * productPageQuantity).toLocaleString('vi-VN')}đ`}
+                    </span>
+                    {scaledOrig > 0 && discountPct > 0 && (
+                      <span className="text-lg text-gray-300 line-through font-bold">
+                        {scaledOrig.toLocaleString('vi-VN')}đ
+                      </span>
+                    )}
+                    {discountPct > 0 && (
+                      <span className="bg-red-500 text-white text-[10px] font-black px-2 py-1 rounded-md mb-2">
+                        -{discountPct}%
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
               {productPage.purchaseMode === 'combo' && (
                 <p className="text-[10px] font-bold text-gray-400 italic mb-1 uppercase tracking-widest">* Giá combo thay đổi theo số lượng trong combo ✨</p>
               )}

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Heart, X, ShoppingBag, Trash2, ArrowRight, Sparkles } from 'lucide-react';
+import { getEffectiveOriginalPrice } from '../utils/helpers';
 
 interface WishlistModalProps {
   isOpen: boolean;
@@ -79,8 +80,10 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {wishlistProducts.map(product => {
-                const discountPercent = product.originalPrice && product.originalPrice > product.price
-                  ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
+                const effectiveOrig = getEffectiveOriginalPrice(product);
+                const safePrice = Number(product.price) || 0;
+                const discountPercent = effectiveOrig > safePrice && safePrice > 0
+                  ? Math.round(((effectiveOrig - safePrice) / effectiveOrig) * 100)
                   : 0;
 
                 return (
@@ -124,9 +127,9 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({
                           <span className="text-sm font-black text-primary-dark">
                             {(Number(product.price) || 0).toLocaleString('vi-VN')}đ
                           </span>
-                          {product.originalPrice && Number(product.originalPrice) > Number(product.price || 0) && (
+                          {effectiveOrig > safePrice && (
                             <span className="text-[11px] text-gray-400 line-through">
-                              {(Number(product.originalPrice) || 0).toLocaleString('vi-VN')}đ
+                              {effectiveOrig.toLocaleString('vi-VN')}đ
                             </span>
                           )}
                         </div>

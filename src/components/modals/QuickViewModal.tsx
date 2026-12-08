@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { X, Star, Sparkles, User, Minus, Plus, ShoppingCart, Heart } from "lucide-react";
 import { motion, AnimatePresence } from "../../lib/motion";
 import { Product, ProductVariantItem } from "../../constants";
-import { cleanImageUrl } from "../../utils/helpers";
+import { cleanImageUrl, getEffectiveOriginalPrice } from "../../utils/helpers";
 
 interface QuickViewModalProps {
   quickViewProduct: Product;
@@ -103,25 +103,36 @@ export function QuickViewModal({
             );
           })()}
 
-          <div className="flex items-baseline gap-3 mb-4">
-            <div className="text-3xl md:text-4xl font-black text-primary-dark">
-              {(() => {
-                const curVar = getSelectedProductVariant(quickViewProduct, quickViewOptions);
-                if (curVar) {
-                  return `${((Number(curVar.price) || 0) * quickViewQuantity).toLocaleString('vi-VN')}đ`;
-                }
-                if (quickViewProduct.variantsList && quickViewProduct.variantsList.length > 0) {
-                  return formatProductPriceDisplay(quickViewProduct);
-                }
-                return `${((Number(quickViewProduct.price) || 0) * quickViewQuantity * (quickViewProduct.purchaseMode === 'combo' && quickViewOptions['Combo'] ? parseInt(quickViewOptions['Combo']) / Math.min(...(quickViewProduct.combos || [1])) : 1)).toLocaleString('vi-VN')}đ`;
-              })()}
-            </div>
-            {quickViewProduct.originalPrice && (
-              <div className="text-base md:text-lg font-bold text-gray-300 line-through">
-                {((Number(quickViewProduct.originalPrice) || 0) * quickViewQuantity * (quickViewProduct.purchaseMode === 'combo' && quickViewOptions['Combo'] ? parseInt(quickViewOptions['Combo']) / Math.min(...(quickViewProduct.combos || [1])) : 1)).toLocaleString('vi-VN')}đ
+          {(() => {
+            const curVar = getSelectedProductVariant(quickViewProduct, quickViewOptions);
+            const comboMultiplier = (quickViewProduct.purchaseMode === 'combo' && quickViewOptions['Combo'])
+              ? (parseInt(quickViewOptions['Combo']) / Math.min(...(quickViewProduct.combos || [1])))
+              : 1;
+            const activeUnitPrice = curVar
+              ? (Number(curVar.price) || 0)
+              : ((Number(quickViewProduct.price) || 0) * comboMultiplier);
+            const effectiveOrig = getEffectiveOriginalPrice(quickViewProduct, curVar, activeUnitPrice);
+            const scaledOrig = effectiveOrig > 0
+              ? (curVar ? effectiveOrig : effectiveOrig * comboMultiplier) * quickViewQuantity
+              : 0;
+
+            return (
+              <div className="flex items-baseline gap-3 mb-4">
+                <div className="text-3xl md:text-4xl font-black text-primary-dark">
+                  {curVar
+                    ? `${(activeUnitPrice * quickViewQuantity).toLocaleString('vi-VN')}đ`
+                    : (quickViewProduct.variantsList && quickViewProduct.variantsList.length > 0)
+                      ? formatProductPriceDisplay(quickViewProduct)
+                      : `${(activeUnitPrice * quickViewQuantity).toLocaleString('vi-VN')}đ`}
+                </div>
+                {scaledOrig > 0 && effectiveOrig > activeUnitPrice && (
+                  <div className="text-base md:text-lg font-bold text-gray-300 line-through">
+                    {scaledOrig.toLocaleString('vi-VN')}đ
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            );
+          })()}
 
           {(() => {
             const curVar = getSelectedProductVariant(quickViewProduct, quickViewOptions);

@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { X, Search, Sparkles, Flame, Eye, ShoppingCart, Filter, ArrowUpDown } from 'lucide-react';
 import { Product } from '../constants';
+import { getEffectiveOriginalPrice } from '../utils/helpers';
 
 interface FullCatalogModalProps {
   isOpen: boolean;
@@ -176,7 +177,7 @@ export const FullCatalogModal: React.FC<FullCatalogModalProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5">
               {displayProducts.map((p) => {
                 const safePrice = Number(p.price) || 0;
-                const origPrice = Number(p.originalPrice) || Math.round(safePrice * 1.3);
+                const origPrice = getEffectiveOriginalPrice(p, null, safePrice);
                 return (
                   <div
                     key={p.id}

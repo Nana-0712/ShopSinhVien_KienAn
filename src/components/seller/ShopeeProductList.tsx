@@ -284,20 +284,29 @@ export const ShopeeProductList: React.FC<ShopeeProductListProps> = ({
     if (tempPriceVariants.length > 0) {
       const prices = tempPriceVariants.map(v => v.price);
       const minP = Math.min(...prices);
-      const maxP = Math.max(...prices);
       const newTotalStock = tempPriceVariants.reduce((sum, v) => sum + (v.stock || 0), 0);
+      const explicitOrigs = tempPriceVariants
+        .map(v => {
+          const vp = Number(v.price) || 0;
+          const vo = Number(v.originalPrice) || 0;
+          return vo > vp ? vo : 0;
+        })
+        .filter(p => p > 0);
       updatedProduct = {
         ...editingPriceProduct,
         price: minP,
-        originalPrice: maxP > minP ? maxP : (editingPriceProduct.originalPrice || undefined),
+        originalPrice: (explicitOrigs.length > 0 ? Math.max(...explicitOrigs) : null) as any,
         totalStock: newTotalStock,
-        variantsList: tempPriceVariants,
+        variantsList: tempPriceVariants.map(v => ({
+          ...v,
+          originalPrice: Number(v.originalPrice) > 0 ? Number(v.originalPrice) : undefined
+        })),
       };
     } else {
       updatedProduct = {
         ...editingPriceProduct,
         costPrice: tempBaseCostPrice,
-        originalPrice: tempBaseOriginalPrice > 0 ? tempBaseOriginalPrice : undefined,
+        originalPrice: (tempBaseOriginalPrice > tempBasePrice ? tempBaseOriginalPrice : null) as any,
         price: tempBasePrice,
       };
     }
@@ -628,7 +637,6 @@ export const ShopeeProductList: React.FC<ShopeeProductListProps> = ({
 
                   // Price display calculation
                   const safePrice = Number(product.price) || 0;
-                  const safeOrigPrice = Number(product.originalPrice) || 0;
                   let priceDisplay = `₫${safePrice.toLocaleString('vi-VN')}`;
                   if (hasVariants && allVariants.length > 1) {
                     const prices = allVariants.map(v => Number(v.price) || 0);
@@ -637,8 +645,6 @@ export const ShopeeProductList: React.FC<ShopeeProductListProps> = ({
                     priceDisplay = minP === maxP 
                       ? `₫${minP.toLocaleString('vi-VN')}` 
                       : `₫${minP.toLocaleString('vi-VN')} - ₫${maxP.toLocaleString('vi-VN')}`;
-                  } else if (safeOrigPrice > safePrice) {
-                    priceDisplay = `₫${safePrice.toLocaleString('vi-VN')} - ₫${safeOrigPrice.toLocaleString('vi-VN')}`;
                   }
 
                   const isHidden = Boolean(product.isHidden || product.hidden);

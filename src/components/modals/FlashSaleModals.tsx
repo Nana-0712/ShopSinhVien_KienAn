@@ -340,7 +340,7 @@ export function FlashSaleModals({
               <div className="p-6 overflow-y-auto max-h-[calc(90vh-100px)] custom-scrollbar">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
                   {activeFlashSaleProducts.map((product) => {
-                    const origPrice = Number(product.originalPrice) || Math.round(product.price * 1.3);
+                    const origPrice = Number(product.originalPrice) || 0;
                     const discountPercent = origPrice > product.price
                       ? Math.round((1 - product.price / origPrice) * 100)
                       : 0;
@@ -367,7 +367,7 @@ export function FlashSaleModals({
                           <h4 className="font-bold text-gray-800 text-xs mb-1 line-clamp-1">{product.name}</h4>
                           <div className="flex items-baseline gap-2 mb-2">
                             <span className="text-base font-black text-red-600">{Number(product.price).toLocaleString('vi-VN')}đ</span>
-                            {origPrice > 0 && (
+                            {origPrice > Number(product.price || 0) && (
                               <span className="text-[11px] text-gray-400 line-through">{Number(origPrice).toLocaleString('vi-VN')}đ</span>
                             )}
                           </div>

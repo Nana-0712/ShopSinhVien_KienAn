@@ -181,3 +181,40 @@ export const generateNextStaffCode = (existingStaffList: any[] = []): string => 
   return candidate;
 };
 
+export const getEffectiveOriginalPrice = (
+  product: any,
+  selectedVariant?: any,
+  currentPrice?: number
+): number => {
+  if (!product) return 0;
+
+  if (product.isFlashSale) {
+    const flashOrig = Number(product.originalPrice) || 0;
+    const baseP = currentPrice !== undefined ? currentPrice : (Number(product.price) || 0);
+    return flashOrig > baseP ? flashOrig : 0;
+  }
+
+  const variants: any[] = Array.isArray(product.variantsList) ? product.variantsList : [];
+  if (variants.length > 0) {
+    if (selectedVariant) {
+      const vPrice = Number(selectedVariant.price) || 0;
+      const vOrig = Number(selectedVariant.originalPrice) || 0;
+      return vOrig > vPrice ? vOrig : 0;
+    }
+    const validVariantOrigs = variants
+      .map((v) => {
+        const vp = Number(v?.price) || 0;
+        const vo = Number(v?.originalPrice) || 0;
+        return vo > vp ? vo : 0;
+      })
+      .filter((vo) => vo > 0);
+    if (validVariantOrigs.length > 0) {
+      return Math.max(...validVariantOrigs);
+    }
+    return 0;
+  }
+
+  const pPrice = currentPrice !== undefined ? currentPrice : (Number(product.price) || 0);
+  const pOrig = Number(product.originalPrice) || 0;
+  return pOrig > pPrice ? pOrig : 0;
+};

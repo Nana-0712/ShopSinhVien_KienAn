@@ -20,7 +20,7 @@ import type { SupportTab } from "./components/SupportCenterModal";
 import { buildUserVoucherUsageMap, evaluateVoucher, getVoucherCategory, selectOptimalVouchers } from "./utils/vouchers";
 import { checkCustomerBlacklistStatus } from "./utils/blacklistHelper";
 import { isPlainObject, safeGetItem, safeGetJsonArray, safeGetJsonObject, safeSetItem, safeRemoveItem } from "./utils/storage";
-import { toSafeDate, toSafeMs, formatSafeDateTime, formatSafeDate, formatSafeTime, formatVietnamTime, formatVietnamDate, cleanImageUrl, getCustomerCode, getStaffCode, generateNextStaffCode } from "./utils/helpers";
+import { toSafeDate, toSafeMs, formatSafeDateTime, formatSafeDate, formatSafeTime, formatVietnamTime, formatVietnamDate, cleanImageUrl, getCustomerCode, getStaffCode, generateNextStaffCode, getEffectiveOriginalPrice } from "./utils/helpers";
 import {
   CoinSettings,
   DEFAULT_COIN_SETTINGS,
@@ -41,7 +41,7 @@ import {
   hasReceivedBirthdayVoucherForYear,
   parseMonthDayFromDateInput
 } from "./utils/coinsAndGreetings";
-import { resolveFlashSaleModes, isFlashSaleEventRunning } from "./utils/flashSaleMode";
+import { resolveFlashSaleModes, computeFlashSaleSchedule } from "./utils/flashSaleMode";
 import { isEffectiveCancelledOrder, isModificationReasonText } from "./utils/orderHelpers";
 import {
   isTestOrSampleOrder,
@@ -11411,187 +11411,36 @@ export default function App() {
     });
   };
 
+  const flashSaleBoundaryKeyRef = useRef<string>("");
+
   // Real-time Flash Sale countdown synchronized with Firestore
   useEffect(() => {
-    const DEFAULT_PERIODIC_SLOTS = [
-      { id: 'slot-1', name: 'Đêm muộn săn deal', startTime: '00:00', endTime: '02:00', enabled: true, repeatDaily: true, discountPercent: 30, productIds: [] },
-      { id: 'slot-2', name: 'Khung giờ vàng ngày mới', startTime: '09:00', endTime: '12:00', enabled: true, repeatDaily: true, discountPercent: 25, productIds: [] },
-      { id: 'slot-3', name: 'Nghỉ trưa chớp nhoáng', startTime: '12:00', endTime: '15:00', enabled: true, repeatDaily: true, discountPercent: 35, productIds: [] },
-      { id: 'slot-4', name: 'Giờ vàng tan trường', startTime: '18:00', endTime: '21:00', enabled: true, repeatDaily: true, discountPercent: 40, productIds: [] },
-      { id: 'slot-5', name: 'Sale xả kho trước đêm', startTime: '21:00', endTime: '23:59', enabled: true, repeatDaily: true, discountPercent: 30, productIds: [] },
-    ];
-
     const updateCountdown = () => {
-      const nextClockKey = Math.floor(Date.now() / 60000);
+      const now = Date.now();
+      const nextClockKey = Math.floor(now / 60000);
       setFlashSaleClockKey(prev => (prev === nextClockKey ? prev : nextClockKey));
 
+      const rawCatalog = (hasLoadedProducts && liveProducts.length > 0 ? liveProducts : PRODUCTS)
+        .filter(p => !p.isHidden && !p.hidden && p.status !== 'banned');
+      const catalogIds = new Set(rawCatalog.map(p => String(p.id)));
       const modes = resolveFlashSaleModes(flashSaleConfig);
-      if (!modes.periodicEnabled && !modes.eventsEnabled) {
+      const schedule = computeFlashSaleSchedule(flashSaleConfig, modes, catalogIds, now);
+
+      const boundaryKey = `${schedule.isEnabled}|${schedule.activeEvent?.id || ''}|${schedule.upcomingEvent?.id || ''}|${schedule.currentSlot?.id || ''}|${schedule.upcomingSlot?.id || ''}`;
+      if (flashSaleBoundaryKeyRef.current && flashSaleBoundaryKeyRef.current !== boundaryKey) {
+        setFlashSaleSyncTick(t => t + 1);
+      }
+      flashSaleBoundaryKeyRef.current = boundaryKey;
+
+      if (!schedule.isEnabled || !schedule.hasActiveOrUpcomingCampaign || schedule.effectiveEndMs <= 0) {
         setTimeLeft({ hours: 0, minutes: 0, seconds: 0, isExpired: true });
         return;
       }
 
-      const now = Date.now();
-      const endTimeMs = new Date(flashSaleConfig.endTime || "").getTime();
-
-      // Kiểm tra xem có sự kiện Flash Sale nào đang hoạt động (nếu hình thức Sự kiện được bật)
-      let eventTargetMs = 0;
-      if (modes.eventsEnabled) {
-        try {
-          const events = (flashSaleConfig?.events && Array.isArray(flashSaleConfig.events) && flashSaleConfig.events.length > 0)
-            ? flashSaleConfig.events.filter(isPlainObject)
-            : safeGetJsonArray<any>('shop_flashsale_events', [], isPlainObject);
-          if (events.length > 0) {
-            const activeEvent = events.find((e: any) => isFlashSaleEventRunning(e, now));
-            if (activeEvent && activeEvent.endTime) {
-              const evEnd = new Date(activeEvent.endTime).getTime();
-              if (!isNaN(evEnd) && evEnd > now) {
-                eventTargetMs = evEnd;
-              }
-            } else {
-              const upcomingEvent = events.find((e: any) => {
-                if (!e || e.active === false || !e.startTime) return false;
-                const st = new Date(e.startTime).getTime();
-                const en = e.endTime ? new Date(e.endTime).getTime() : Infinity;
-                return !isNaN(st) && st > now && (isNaN(en) || en >= now);
-              });
-              if (upcomingEvent?.startTime) {
-                const evStart = new Date(upcomingEvent.startTime).getTime();
-                if (!isNaN(evStart) && evStart > now) {
-                  eventTargetMs = evStart;
-                }
-              }
-            }
-          }
-        } catch {
-          /* ignore */
-        }
-      }
-
-      // Kiểm tra khung giờ định kỳ (nếu hình thức Định kỳ được bật)
-      let slotTargetMs = 0;
-      if (modes.periodicEnabled) {
-        try {
-          const cfgSlots = (flashSaleConfig?.dailySlots && Array.isArray(flashSaleConfig.dailySlots) && flashSaleConfig.dailySlots.length > 0)
-            ? flashSaleConfig.dailySlots.filter(isPlainObject)
-            : [];
-          const storedSlots = safeGetJsonArray<any>('shop_flashsale_daily_slots', [], isPlainObject);
-          const slots = cfgSlots.length > 0 ? cfgSlots : (storedSlots.length > 0 ? storedSlots : DEFAULT_PERIODIC_SLOTS);
-
-          if (slots.length > 0) {
-            const nowDate = new Date();
-            const curTimeStr = `${String(nowDate.getHours()).padStart(2, '0')}:${String(nowDate.getMinutes()).padStart(2, '0')}`;
-            const enabledSlots = slots
-              .filter((s: any) => s && s.enabled !== false && typeof s.startTime === 'string' && typeof s.endTime === 'string')
-              .sort((a: any, b: any) => a.startTime.localeCompare(b.startTime));
-            const currentSlot = enabledSlots.find((s: any) => s.startTime <= curTimeStr && s.endTime > curTimeStr);
-            if (currentSlot && currentSlot.endTime) {
-              const [endH, endM] = currentSlot.endTime.split(':').map(Number);
-              const slotEndDate = new Date();
-              slotEndDate.setHours(endH, endM, 0, 0);
-              if (slotEndDate.getTime() > now) {
-                slotTargetMs = slotEndDate.getTime();
-              }
-            } else {
-              const upcomingSlot = enabledSlots.find((s: any) => s.startTime > curTimeStr) || enabledSlots[0];
-              if (upcomingSlot && upcomingSlot.startTime) {
-                const [startH, startM] = upcomingSlot.startTime.split(':').map(Number);
-                const upcomingStartDate = new Date();
-                upcomingStartDate.setHours(startH, startM, 0, 0);
-                if (upcomingSlot.startTime <= curTimeStr) {
-                  upcomingStartDate.setDate(upcomingStartDate.getDate() + 1);
-                }
-                if (upcomingStartDate.getTime() > now) {
-                  slotTargetMs = upcomingStartDate.getTime();
-                }
-              }
-            }
-          }
-        } catch {
-          /* ignore */
-        }
-      }
-
-      const effectiveEndMs =
-        eventTargetMs > 0 && slotTargetMs > 0
-          ? Math.min(eventTargetMs, slotTargetMs)
-          : eventTargetMs > 0
-            ? eventTargetMs
-            : slotTargetMs > 0
-              ? slotTargetMs
-              : endTimeMs;
-
-      if (isNaN(effectiveEndMs) || effectiveEndMs === 0) {
-        setTimeLeft({ hours: 2, minutes: 45, seconds: 0, isExpired: false });
-        return;
-      }
-
-      let diff = effectiveEndMs - now;
-
+      const diff = schedule.effectiveEndMs - now;
       if (diff <= 0) {
-        if (flashSaleConfig.autoRepeat) {
-          const durMins = (flashSaleConfig.durationHours || 2) * 60 + (flashSaleConfig.durationMinutes || 45);
-          const durMs = Math.max(5 * 60 * 1000, durMins * 60 * 1000);
-          const cycles = Math.floor(Math.abs(diff) / durMs) + 1;
-          const nextEndTimeMs = endTimeMs + cycles * durMs;
-          const nextEndTimeIso = new Date(nextEndTimeMs).toISOString();
-          diff = nextEndTimeMs - now;
-
-          if (typeof window !== 'undefined') {
-            try {
-              safeSetItem("hanachibi_flash_sale_endTime", nextEndTimeIso);
-              safeSetItem("hanachibi_flash_sale_config", JSON.stringify({
-                ...flashSaleConfig,
-                endTime: nextEndTimeIso,
-                lastResetAt: new Date().toISOString()
-              }));
-            } catch (err) {
-              console.warn("Lỗi lưu auto-repeat endTime vào storage:", err);
-            }
-          }
-
-          // Trigger local state update to start next cycle & automatically rotate/shuffle products
-          if (flashSaleConfig.endTime !== nextEndTimeIso) {
-            setFlashSaleConfig(prev => ({
-              ...prev,
-              endTime: nextEndTimeIso,
-              lastResetAt: new Date().toISOString()
-            }));
-          }
-
-          // If current user is admin in seller mode, sync the next cycle endTime to Firestore
-          if (isShopAdmin(user) && Math.abs(endTimeMs - now) > 2000) {
-            setDoc(doc(db, "settings", "flash_sale"), {
-              endTime: nextEndTimeIso,
-              lastResetAt: new Date().toISOString()
-            }, { merge: true }).catch(() => {});
-          }
-        } else {
-          setTimeLeft({ hours: 0, minutes: 0, seconds: 0, isExpired: true });
-          // If autoRepeat is turned off, automatically deactivate Flash Sale until admin turns it back on
-          if (flashSaleConfig.isActive) {
-            setFlashSaleConfig(prev => {
-              if (!prev.isActive) return prev;
-              const deactivated = { ...prev, isActive: false };
-              if (typeof window !== 'undefined') {
-                try {
-                  safeSetItem("hanachibi_flash_sale_config", JSON.stringify(deactivated));
-                } catch (err) {
-                  console.warn("Lỗi lưu deactivated flash sale:", err);
-                }
-              }
-              return deactivated;
-            });
-
-            if (isShopAdmin(user)) {
-              setDoc(doc(db, "settings", "flash_sale"), {
-                isActive: false,
-                lastExpiredAt: new Date().toISOString()
-              }, { merge: true }).catch(() => {});
-            }
-          }
-          return;
-        }
+        setTimeLeft({ hours: 0, minutes: 0, seconds: 0, isExpired: true });
+        return;
       }
 
       const hours = Math.floor(diff / (1000 * 60 * 60));
@@ -11604,7 +11453,7 @@ export default function App() {
     updateCountdown();
     const timer = setInterval(updateCountdown, 1000);
     return () => clearInterval(timer);
-  }, [flashSaleConfig, user, isShopAdmin]);
+  }, [flashSaleConfig, liveProducts, hasLoadedProducts]);
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 50);
@@ -11772,67 +11621,46 @@ export default function App() {
     return resolveFlashSaleModes(flashSaleConfig);
   }, [flashSaleConfig, flashSaleSyncTick]);
 
-  // Merge active flash sales from Admin slots, events and Firestore into product catalog
-  const effectiveProducts = useMemo(() => {
+  const visibleCatalogProducts = useMemo(() => {
+    const raw = hasLoadedProducts && liveProducts.length > 0 ? liveProducts : PRODUCTS;
+    return raw.filter(p => !p.isHidden && !p.hidden && p.status !== 'banned');
+  }, [hasLoadedProducts, liveProducts]);
+
+  const flashSaleSchedule = useMemo(() => {
     void flashSaleSyncTick;
     void flashSaleClockKey;
-    const raw = (hasLoadedProducts && liveProducts.length > 0 ? liveProducts : PRODUCTS);
-    // Filter out hidden or banned products so they never appear on customer store
-    const base = raw.filter(p => !p.isHidden && !p.hidden && p.status !== 'banned');
+    const catalogIds = new Set(visibleCatalogProducts.map(p => String(p.id)));
+    return computeFlashSaleSchedule(flashSaleConfig, flashSaleModes, catalogIds, Date.now());
+  }, [flashSaleConfig, flashSaleModes, visibleCatalogProducts, flashSaleSyncTick, flashSaleClockKey]);
 
-    if (!flashSaleModes.periodicEnabled && !flashSaleModes.eventsEnabled) {
-      return base.map(p => ({ ...p, isFlashSale: false }));
+  // Merge active flash sales from Admin slots, events and Firestore into product catalog
+  const effectiveProducts = useMemo(() => {
+    if (!flashSaleSchedule.isEnabled || !flashSaleSchedule.hasActiveOrUpcomingCampaign) {
+      return visibleCatalogProducts.map(p => ({ ...p, isFlashSale: false }));
     }
 
-    // Read admin slots and events for dynamic flash sale mapping
     const slotDiscountMap = new Map<string, number>();
     const eventItemMap = new Map<string, any>();
 
-    if (flashSaleModes.periodicEnabled) {
-      try {
-        const slots = (flashSaleConfig?.dailySlots && Array.isArray(flashSaleConfig.dailySlots) && flashSaleConfig.dailySlots.length > 0)
-          ? flashSaleConfig.dailySlots.filter(isPlainObject)
-          : safeGetJsonArray<any>('shop_flashsale_daily_slots', [], isPlainObject);
+    if (flashSaleModes.periodicEnabled && flashSaleSchedule.currentSlot && Array.isArray(flashSaleSchedule.currentSlot.productIds)) {
+      const slotDiscount = Number(flashSaleSchedule.currentSlot.discountPercent) || 30;
+      flashSaleSchedule.currentSlot.productIds.forEach((id: string) => {
+        slotDiscountMap.set(String(id), slotDiscount);
+      });
+    }
 
-        if (slots.length > 0) {
-          const now = new Date();
-          const curTimeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-          const enabledSlots = slots.filter((s: any) => s && s.enabled !== false && typeof s.startTime === 'string' && typeof s.endTime === 'string');
-          const activeSlot = enabledSlots.find((s: any) => s.startTime <= curTimeStr && s.endTime > curTimeStr);
-          if (activeSlot && Array.isArray(activeSlot.productIds)) {
-            activeSlot.productIds.forEach((id: string) => {
-              slotDiscountMap.set(String(id), Number(activeSlot.discountPercent) || 30);
-            });
+    if (flashSaleModes.eventsEnabled && flashSaleSchedule.runningEvents.length > 0) {
+      flashSaleSchedule.runningEvents.forEach((e: any) => {
+        const prods = Array.isArray(e.products) && e.products.length > 0 ? e.products : (Array.isArray(e.selectedProducts) ? e.selectedProducts : []);
+        prods.forEach((ep: any) => {
+          if (ep && ep.productId !== undefined) {
+            eventItemMap.set(String(ep.productId), ep);
           }
-        }
-      } catch {
-        /* ignore */
-      }
+        });
+      });
     }
 
-    if (flashSaleModes.eventsEnabled) {
-      try {
-        const events = (flashSaleConfig?.events && Array.isArray(flashSaleConfig.events) && flashSaleConfig.events.length > 0)
-          ? flashSaleConfig.events.filter(isPlainObject)
-          : safeGetJsonArray<any>('shop_flashsale_events', [], isPlainObject);
-
-        if (events.length > 0) {
-          const nowMs = Date.now();
-          events.filter((e: any) => isFlashSaleEventRunning(e, nowMs)).forEach((e: any) => {
-            const prods = Array.isArray(e.products) && e.products.length > 0 ? e.products : (Array.isArray(e.selectedProducts) ? e.selectedProducts : []);
-            prods.forEach((ep: any) => {
-              if (ep && ep.productId !== undefined) {
-                eventItemMap.set(String(ep.productId), ep);
-              }
-            });
-          });
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-
-    return base.map(p => {
+    return visibleCatalogProducts.map(p => {
       const pId = String(p.id);
       const ep = eventItemMap.get(pId);
       const slotDiscount = slotDiscountMap.get(pId);
@@ -11865,44 +11693,20 @@ export default function App() {
         isFlashSale: false
       };
     });
-  }, [
-    liveProducts,
-    hasLoadedProducts,
-    flashSaleSyncTick,
-    flashSaleClockKey,
-    flashSaleModes,
-    flashSaleConfig?.dailySlots,
-    flashSaleConfig?.events
-  ]);
+  }, [visibleCatalogProducts, flashSaleSchedule, flashSaleModes]);
 
   // Active Flash Sale products displayed across client and admin, strictly synchronized with admin configuration
   const activeFlashSaleProducts = useMemo(() => {
-    void flashSaleSyncTick;
-    void flashSaleClockKey;
-
-    if (!flashSaleModes.periodicEnabled && !flashSaleModes.eventsEnabled) {
+    if (!flashSaleSchedule.isEnabled || !flashSaleSchedule.hasActiveOrUpcomingCampaign) {
       return [];
     }
-
-    const slots = (Array.isArray(flashSaleConfig?.dailySlots) && flashSaleConfig.dailySlots.length > 0)
-      ? flashSaleConfig.dailySlots.filter(isPlainObject)
-      : safeGetJsonArray<any>('shop_flashsale_daily_slots', [], isPlainObject);
-
-    const events = (Array.isArray(flashSaleConfig?.events) && flashSaleConfig.events.length > 0)
-      ? flashSaleConfig.events.filter(isPlainObject)
-      : safeGetJsonArray<any>('shop_flashsale_events', [], isPlainObject);
-
-    const now = new Date();
-    const nowMs = now.getTime();
-    const curTimeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
     const collectedEventProducts: Product[] = [];
     const collectedSlotProducts: Product[] = [];
 
-    // 1. Hình thức Flash Sale Theo Sự Kiện (khi được bật)
-    if (flashSaleModes.eventsEnabled && Array.isArray(events) && events.length > 0) {
-      const runningEvents = events.filter((e: any) => isFlashSaleEventRunning(e, nowMs));
-      runningEvents.forEach((activeEvent: any) => {
+    // 1. Hình thức Flash Sale Theo Sự Kiện (khi được bật và đang chạy)
+    if (flashSaleModes.eventsEnabled && flashSaleSchedule.runningEvents.length > 0) {
+      flashSaleSchedule.runningEvents.forEach((activeEvent: any) => {
         const evProducts = Array.isArray(activeEvent.products) && activeEvent.products.length > 0
           ? activeEvent.products
           : (Array.isArray(activeEvent.selectedProducts) ? activeEvent.selectedProducts : []);
@@ -11925,7 +11729,7 @@ export default function App() {
               name: ep.productName || "Sản phẩm Flash Sale",
               image: cleanImageUrl(ep.productImage || "https://picsum.photos/seed/flash/600/600"),
               price: Number(ep.flashPrice) || 0,
-              originalPrice: Number(ep.originalPrice) || Math.round((Number(ep.flashPrice) || 0) * 1.3),
+              originalPrice: Number(ep.originalPrice) || 0,
               soldCount: Number(ep.sold) || 0,
               totalStock: Number(ep.quantity) || 50,
               saleQuantity: Number(ep.quantity) || 50,
@@ -11940,27 +11744,23 @@ export default function App() {
     }
 
     // 2. Hình thức Flash Sale Định Kỳ hàng ngày (chỉ hiện sản phẩm khi đang ở trong khung giờ sale)
-    if (flashSaleModes.periodicEnabled && Array.isArray(slots) && slots.length > 0) {
-      const enabledSlots = slots.filter((s: any) => s && s.enabled !== false && typeof s.startTime === 'string' && typeof s.endTime === 'string');
-      const currentSlot = enabledSlots.find((s: any) => s.startTime <= curTimeStr && s.endTime > curTimeStr);
-
-      if (currentSlot && Array.isArray(currentSlot.productIds) && currentSlot.productIds.length > 0) {
-        const discountPct = Number(currentSlot.discountPercent) || 30;
-        currentSlot.productIds.forEach((id: string) => {
-          const matched = effectiveProducts.find(p => String(p.id) === String(id));
-          if (!matched) return;
-          const origPrice = Number(matched.originalPrice) || Number(matched.price) || 0;
-          const flashPrice = Math.round(origPrice * (1 - discountPct / 100));
-          collectedSlotProducts.push({
-            ...matched,
-            isFlashSale: true,
-            price: flashPrice,
-            originalPrice: origPrice,
-            totalStock: matched.totalStock || 100,
-            saleQuantity: 50
-          });
+    if (flashSaleModes.periodicEnabled && flashSaleSchedule.currentSlot && Array.isArray(flashSaleSchedule.currentSlot.productIds)) {
+      const currentSlot = flashSaleSchedule.currentSlot;
+      const discountPct = Number(currentSlot.discountPercent) || 30;
+      currentSlot.productIds.forEach((id: string) => {
+        const matched = effectiveProducts.find(p => String(p.id) === String(id));
+        if (!matched) return;
+        const origPrice = Number(matched.originalPrice) || Number(matched.price) || 0;
+        const flashPrice = Math.round(origPrice * (1 - discountPct / 100));
+        collectedSlotProducts.push({
+          ...matched,
+          isFlashSale: true,
+          price: flashPrice,
+          originalPrice: origPrice,
+          totalStock: matched.totalStock || 100,
+          saleQuantity: 50
         });
-      }
+      });
     }
 
     // Gộp sản phẩm từ các hình thức đang bật (ưu tiên giữ không trùng lặp ID)
@@ -11974,124 +11774,31 @@ export default function App() {
       }
     }
 
-    // Chỉ hiển thị sản phẩm thực sự được Admin thêm vào khung giờ định kỳ hoặc sự kiện đang chạy
     return mergedList;
-  }, [
-    effectiveProducts,
-    flashSaleModes,
-    flashSaleConfig?.dailySlots,
-    flashSaleConfig?.events,
-    flashSaleSyncTick,
-    flashSaleClockKey
-  ]);
+  }, [effectiveProducts, flashSaleSchedule, flashSaleModes]);
 
   // Info about upcoming periodic Flash Sale slot when waiting between slots (renders mystery "?" cards)
   const upcomingPeriodicMysteryState = useMemo(() => {
-    void flashSaleSyncTick;
-    void flashSaleClockKey;
+    if (!flashSaleSchedule.isEnabled || !flashSaleModes.periodicEnabled) return null;
+    if (flashSaleSchedule.runningEvents.length > 0) return null;
+    if (flashSaleSchedule.currentSlot || !flashSaleSchedule.upcomingSlot) return null;
 
-    if (!flashSaleModes.periodicEnabled) return null;
-
-    const events = (Array.isArray(flashSaleConfig?.events) && flashSaleConfig.events.length > 0)
-      ? flashSaleConfig.events.filter(isPlainObject)
-      : safeGetJsonArray<any>('shop_flashsale_events', [], isPlainObject);
-    const now = new Date();
-    const nowMs = now.getTime();
-    const hasRunningEvent = flashSaleModes.eventsEnabled && events.some((e: any) => isFlashSaleEventRunning(e, nowMs));
-    if (hasRunningEvent) return null;
-
-    const storedSlots = safeGetJsonArray<any>('shop_flashsale_daily_slots', [], isPlainObject);
-    const DEFAULT_FALLBACK_SLOTS = [
-      { id: 'slot-1', name: 'Đêm muộn săn deal', startTime: '00:00', endTime: '02:00', enabled: true, discountPercent: 30, productIds: [] },
-      { id: 'slot-2', name: 'Khung giờ vàng ngày mới', startTime: '09:00', endTime: '12:00', enabled: true, discountPercent: 25, productIds: [] },
-      { id: 'slot-3', name: 'Nghỉ trưa chớp nhoáng', startTime: '12:00', endTime: '15:00', enabled: true, discountPercent: 35, productIds: [] },
-      { id: 'slot-4', name: 'Giờ vàng tan trường', startTime: '18:00', endTime: '21:00', enabled: true, discountPercent: 40, productIds: [] },
-      { id: 'slot-5', name: 'Sale xả kho trước đêm', startTime: '21:00', endTime: '23:59', enabled: true, discountPercent: 30, productIds: [] },
-    ];
-    const slots = (Array.isArray(flashSaleConfig?.dailySlots) && flashSaleConfig.dailySlots.length > 0)
-      ? flashSaleConfig.dailySlots.filter(isPlainObject)
-      : (storedSlots.length > 0 ? storedSlots : DEFAULT_FALLBACK_SLOTS);
-
-    const curTimeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const enabledSlots = slots
-      .filter((s: any) => s && s.enabled !== false && typeof s.startTime === 'string' && typeof s.endTime === 'string')
-      .sort((a: any, b: any) => a.startTime.localeCompare(b.startTime));
-
-    const currentSlot = enabledSlots.find((s: any) => s.startTime <= curTimeStr && s.endTime > curTimeStr);
-    if (currentSlot) return null;
-
-    const upcomingSlot = enabledSlots.find((s: any) => s.startTime > curTimeStr) || enabledSlots[0];
-    if (!upcomingSlot) return null;
-
-    const catalogList = hasLoadedProducts && liveProducts.length > 0 ? liveProducts : PRODUCTS;
-    const validIds = new Set(catalogList.map(p => String(p.id)));
-    const validUpcomingProducts = Array.isArray(upcomingSlot.productIds)
-      ? upcomingSlot.productIds.filter((pid: any) => validIds.has(String(pid)))
+    const validIds = new Set(visibleCatalogProducts.map(p => String(p.id)));
+    const validUpcomingProducts = Array.isArray(flashSaleSchedule.upcomingSlot.productIds)
+      ? flashSaleSchedule.upcomingSlot.productIds.filter((pid: any) => validIds.has(String(pid)))
       : [];
 
     return {
-      slot: upcomingSlot,
+      slot: flashSaleSchedule.upcomingSlot,
       productCount: validUpcomingProducts.length
     };
-  }, [
-    flashSaleModes,
-    flashSaleConfig?.dailySlots,
-    flashSaleConfig?.events,
-    liveProducts,
-    hasLoadedProducts,
-    flashSaleSyncTick,
-    flashSaleClockKey
-  ]);
+  }, [flashSaleSchedule, flashSaleModes.periodicEnabled, visibleCatalogProducts]);
 
   // Dynamic context (title, subtitle, slot, teaserText) reflecting exactly what Admin configured
   const activeFlashSaleContext = useMemo(() => {
-    void flashSaleSyncTick;
-    void flashSaleClockKey;
-
-    const DEFAULT_FALLBACK_SLOTS = [
-      { id: 'slot-1', name: 'Đêm muộn săn deal', startTime: '00:00', endTime: '02:00', enabled: true, repeatDaily: true, discountPercent: 30, productIds: [] },
-      { id: 'slot-2', name: 'Khung giờ vàng ngày mới', startTime: '09:00', endTime: '12:00', enabled: true, repeatDaily: true, discountPercent: 25, productIds: [] },
-      { id: 'slot-3', name: 'Nghỉ trưa chớp nhoáng', startTime: '12:00', endTime: '15:00', enabled: true, repeatDaily: true, discountPercent: 35, productIds: [] },
-      { id: 'slot-4', name: 'Giờ vàng tan trường', startTime: '18:00', endTime: '21:00', enabled: true, repeatDaily: true, discountPercent: 40, productIds: [] },
-      { id: 'slot-5', name: 'Sale xả kho trước đêm', startTime: '21:00', endTime: '23:59', enabled: true, repeatDaily: true, discountPercent: 30, productIds: [] },
-    ];
-
-    const storedSlots = safeGetJsonArray<any>('shop_flashsale_daily_slots', [], isPlainObject);
-    const slots = (Array.isArray(flashSaleConfig?.dailySlots) && flashSaleConfig.dailySlots.length > 0)
-      ? flashSaleConfig.dailySlots.filter(isPlainObject)
-      : (storedSlots.length > 0 ? storedSlots : DEFAULT_FALLBACK_SLOTS);
-
-    const events = (Array.isArray(flashSaleConfig?.events) && flashSaleConfig.events.length > 0)
-      ? flashSaleConfig.events.filter(isPlainObject)
-      : safeGetJsonArray<any>('shop_flashsale_events', [], isPlainObject);
-
-    const now = new Date();
-    const nowMs = now.getTime();
-    const curTimeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const baseDefaultTitle = (flashSaleConfig?.title || "FLASH SALE GIÁ SỐC").replace(/⚡/g, '').trim() || "FLASH SALE GIÁ SỐC";
-
-    const activeEvent = flashSaleModes.eventsEnabled && Array.isArray(events)
-      ? events.find((e: any) => isFlashSaleEventRunning(e, nowMs))
-      : undefined;
-
-    const upcomingEvent = !activeEvent && flashSaleModes.eventsEnabled && Array.isArray(events)
-      ? events.find((e: any) => {
-          if (!e || e.active === false) return false;
-          if (!e.endTime) return true;
-          const endMs = new Date(e.endTime).getTime();
-          return Number.isNaN(endMs) || endMs >= nowMs;
-        })
-      : undefined;
-
-    const enabledSlots = flashSaleModes.periodicEnabled && Array.isArray(slots)
-      ? slots
-          .filter((s: any) => s && s.enabled !== false && typeof s.startTime === 'string' && typeof s.endTime === 'string')
-          .sort((a: any, b: any) => a.startTime.localeCompare(b.startTime))
-      : [];
-    const currentSlot = enabledSlots.find((s: any) => s.startTime <= curTimeStr && s.endTime > curTimeStr);
-    const upcomingSlot = !currentSlot
-      ? (enabledSlots.find((s: any) => s.startTime > curTimeStr) || enabledSlots[0])
-      : undefined;
+    const { activeEvent, upcomingEvent, currentSlot, upcomingSlot, slots } = flashSaleSchedule;
+    const nowMs = Date.now();
 
     // 1. Khi có sự kiện đang chạy (ưu tiên hiển thị đúng tên chương trình khuyến mãi theo sự kiện)
     if (activeEvent) {
@@ -12126,8 +11833,15 @@ export default function App() {
         const slotEndDate = new Date();
         slotEndDate.setHours(endH, endM, 0, 0);
         const remainingMs = slotEndDate.getTime() - nowMs;
-        const hasOtherEnabledSlot = enabledSlots.some(
-          (s: any) => s.id !== currentSlot.id && (s.startTime >= currentSlot.endTime || s.repeatDaily !== false)
+        const catalogIds = new Set(visibleCatalogProducts.map(p => String(p.id)));
+        const hasOtherEnabledSlot = slots.some(
+          (s: any) =>
+            s &&
+            s.enabled !== false &&
+            s.id !== currentSlot.id &&
+            Array.isArray(s.productIds) &&
+            s.productIds.some((pid: any) => catalogIds.has(String(pid))) &&
+            (s.startTime >= currentSlot.endTime || s.repeatDaily !== false)
         );
         if (remainingMs > 0 && remainingMs <= 30 * 60 * 1000 && hasOtherEnabledSlot) {
           teaserText = "Sắp diễn ra đợt Flash Sale mới, mọi người cùng đón chờ nhé!";
@@ -12142,8 +11856,7 @@ export default function App() {
       };
     }
 
-    // 4. Khi hết thời gian 1 khung giờ định kỳ và đang chờ khung giờ tiếp theo:
-    //    Tiêu đề = "FLASH SALE GIÁ SỐC", dưới tiêu đề = "Sắp diễn ra lúc ... - cùng đón chờ các sản phẩm lên sàn nhé"
+    // 4. Khi hết thời gian 1 khung giờ định kỳ và đang chờ khung giờ tiếp theo
     if (upcomingSlot) {
       return {
         title: baseDefaultTitle,
@@ -12159,14 +11872,7 @@ export default function App() {
       teaserText: "",
       isUpcoming: false
     };
-  }, [
-    flashSaleModes,
-    flashSaleConfig?.dailySlots,
-    flashSaleConfig?.events,
-    flashSaleConfig?.title,
-    flashSaleSyncTick,
-    flashSaleClockKey
-  ]);
+  }, [flashSaleSchedule, flashSaleConfig?.title, visibleCatalogProducts]);
 
   // Exact count of distinct real products configured by Admin across active Flash Sale modes
   const configuredFlashSaleProductCount = useMemo(() => {
@@ -15559,8 +15265,8 @@ export default function App() {
             )}
 
 
-        {/* Flash Sale Section: Hiển thị khi có ít nhất 1 hình thức Flash Sale đang bật */}
-        {selectedCategory === "all" && !searchQuery && (flashSaleModes.periodicEnabled || flashSaleModes.eventsEnabled) && (flashSaleConfig.autoRepeat || !timeLeft.isExpired || activeFlashSaleProducts.length === 0) && (
+        {/* Flash Sale Section: Chỉ hiển thị khi được bật và còn hiệu lực (chưa quá hạn) */}
+        {selectedCategory === "all" && !searchQuery && flashSaleSchedule.hasActiveOrUpcomingCampaign && !timeLeft.isExpired && (
           <section className="py-12 bg-white relative overflow-hidden">
             <div className="max-w-[1800px] mx-auto px-6">
               <div className="bg-gradient-to-r from-red-50 to-orange-50 rounded-[3rem] p-8 md:p-12 border-2 border-red-100 shadow-2xl relative overflow-hidden">
@@ -15670,6 +15376,18 @@ export default function App() {
                         </p>
                       )}
                     </div>
+                  ) : flashSaleSchedule.upcomingEvent ? (
+                    <div className="bg-white/85 backdrop-blur-sm rounded-[2rem] border-2 border-dashed border-red-200 py-10 px-6 text-center space-y-2">
+                      <Zap className="w-8 h-8 text-red-400 mx-auto" />
+                      <p className="text-sm sm:text-base font-black text-gray-800">
+                        Sự kiện Flash Sale sắp mở bán!
+                      </p>
+                      <p className="text-xs sm:text-sm font-medium text-gray-500">
+                        {Array.isArray(flashSaleSchedule.upcomingEvent.products) && flashSaleSchedule.upcomingEvent.products.length > 0
+                          ? `${flashSaleSchedule.upcomingEvent.products.length} sản phẩm ưu đãi sẽ đồng loạt lên sàn khi sự kiện bắt đầu.`
+                          : 'Các ưu đãi chớp nhoáng sẽ sớm được mở bán khi sự kiện bắt đầu.'}
+                      </p>
+                    </div>
                   ) : (
                     <div className="bg-white/85 backdrop-blur-sm rounded-[2rem] border-2 border-dashed border-red-200 py-10 px-6 text-center space-y-2">
                       <Zap className="w-8 h-8 text-red-400 mx-auto" />
@@ -15686,7 +15404,7 @@ export default function App() {
                     {/* Only display 5 items on homepage Flash Sale grid */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
                       {activeFlashSaleProducts.slice(0, 5).map((product) => {
-                        const origPrice = Number(product.originalPrice) || Math.round(product.price * 1.3);
+                        const origPrice = Number(product.originalPrice) || 0;
                         const discountPercent = origPrice > product.price 
                           ? Math.round((1 - product.price / origPrice) * 100) 
                           : 0;
@@ -15729,7 +15447,7 @@ export default function App() {
                               <h4 className="font-bold text-gray-800 text-sm mb-2 line-clamp-1 group-hover:text-red-600 transition-colors">{product.name}</h4>
                               <div className="flex items-baseline gap-2 mb-3">
                                 <span className="text-xl font-black text-red-600">{Number(product.price).toLocaleString('vi-VN')}đ</span>
-                                {origPrice > 0 && (
+                                {origPrice > Number(product.price || 0) && (
                                   <span className="text-xs text-gray-400 line-through font-bold">{Number(origPrice).toLocaleString('vi-VN')}đ</span>
                                 )}
                               </div>
@@ -16106,11 +15824,14 @@ export default function App() {
 
                       <div className="flex items-center justify-between mt-4 pt-4 border-t border-gray-50">
                         <div className="flex flex-col">
-                          {product.originalPrice && (
-                            <span className="text-xs text-gray-400 line-through font-bold">
-                              {(Number(product.originalPrice) || 0).toLocaleString('vi-VN')}đ
-                            </span>
-                          )}
+                          {(() => {
+                            const effectiveOrig = getEffectiveOriginalPrice(product);
+                            return effectiveOrig > 0 ? (
+                              <span className="text-xs text-gray-400 line-through font-bold">
+                                {effectiveOrig.toLocaleString('vi-VN')}đ
+                              </span>
+                            ) : null;
+                          })()}
                           <span className="text-xl font-black text-primary-dark tracking-tighter">
                             {formatProductPriceDisplay(product)}
                           </span>
@@ -17160,7 +16881,7 @@ export default function App() {
         editingFlashSaleItem={editingFlashSaleItem}
         setEditingFlashSaleItem={setEditingFlashSaleItem}
         handleUpdateFlashSaleItem={handleUpdateFlashSaleItem}
-        showAllFlashSalesModal={showAllFlashSalesModal}
+        showAllFlashSalesModal={showAllFlashSalesModal && flashSaleSchedule.hasActiveOrUpcomingCampaign && !timeLeft.isExpired}
         setShowAllFlashSalesModal={setShowAllFlashSalesModal}
         activeFlashSaleProducts={activeFlashSaleProducts}
         onOpenQuickView={(product) => openQuickView(product)}

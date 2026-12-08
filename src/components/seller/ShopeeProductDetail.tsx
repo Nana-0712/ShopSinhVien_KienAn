@@ -581,7 +581,7 @@ export const ShopeeProductDetail: React.FC<ShopeeProductDetailProps> = ({
     }
 
     let finalPrice = Number(basePrice) || 0;
-    let finalOriginalPrice = baseOriginalPrice > 0 ? baseOriginalPrice : (product.originalPrice || undefined);
+    let finalOriginalPrice: number | undefined = baseOriginalPrice > finalPrice ? baseOriginalPrice : undefined;
     let finalTotalStock = Number(baseStock) || 0;
     let finalOptions: any[] = [];
     let finalVariantsList: ProductVariantItem[] = [];
@@ -589,10 +589,15 @@ export const ShopeeProductDetail: React.FC<ShopeeProductDetailProps> = ({
     if (enableVariations && variantsList.length > 0) {
       const prices = variantsList.map(v => Number(v.price) || 0);
       const minPrice = Math.min(...prices);
-      const maxPrice = Math.max(...prices);
       finalPrice = minPrice;
-      const explicitOrigs = variantsList.map(v => Number((v as any).originalPrice) || 0).filter(p => p > 0);
-      finalOriginalPrice = explicitOrigs.length > 0 ? Math.max(...explicitOrigs) : (baseOriginalPrice > 0 ? baseOriginalPrice : (maxPrice > minPrice ? maxPrice : (product.originalPrice || undefined)));
+      const explicitOrigs = variantsList
+        .map(v => {
+          const vp = Number(v.price) || 0;
+          const vo = Number((v as any).originalPrice) || 0;
+          return vo > vp ? vo : 0;
+        })
+        .filter(p => p > 0);
+      finalOriginalPrice = explicitOrigs.length > 0 ? Math.max(...explicitOrigs) : undefined;
       finalTotalStock = variantsList.reduce((acc, curr) => acc + (Number(curr.stock) || 0), 0);
 
       const optionImages: Record<string, string> = {};
@@ -1856,10 +1861,11 @@ export const ShopeeProductDetail: React.FC<ShopeeProductDetailProps> = ({
                                   <input
                                     type="number"
                                     min="0"
-                                    value={variant.originalPrice ?? ''}
+                                    value={variant.originalPrice || ''}
                                     onChange={(e) => {
-                                      const val = Math.max(0, parseInt(e.target.value, 10) || 0);
-                                      setVariantsList(prev => prev.map((v, i) => i === vIdx ? { ...v, originalPrice: val } : v));
+                                      const raw = e.target.value.trim();
+                                      const val = raw ? Math.max(0, parseInt(raw, 10) || 0) : 0;
+                                      setVariantsList(prev => prev.map((v, i) => i === vIdx ? { ...v, originalPrice: val > 0 ? val : undefined } : v));
                                     }}
                                     placeholder="Ví dụ: 65.000"
                                     className="w-full px-2 py-1 border border-gray-300 rounded text-xs outline-none focus:border-[#ee4d2d] font-bold text-gray-600 text-right"
@@ -2291,11 +2297,30 @@ export const ShopeeProductDetail: React.FC<ShopeeProductDetailProps> = ({
                         ? `₫${(Number(currentPreviewVariant.price) || 0).toLocaleString('vi-VN')}`
                         : livePriceRangeStr}
                     </span>
-                    {product.originalPrice && Number(product.originalPrice) > liveMinP && (
-                      <span className="text-xs text-gray-400 line-through">
-                        ₫{(Number(product.originalPrice) || 0).toLocaleString('vi-VN')}
-                      </span>
-                    )}
+                    {(() => {
+                      const activePriceForCompare = currentPreviewVariant ? (Number(currentPreviewVariant.price) || 0) : liveMinP;
+                      let liveOrig: number;
+                      if (currentPreviewVariant) {
+                        const vOrig = Number((currentPreviewVariant as any).originalPrice) || 0;
+                        liveOrig = vOrig > activePriceForCompare ? vOrig : 0;
+                      } else if (enableVariations && variantsList.length > 0) {
+                        const validOrigs = variantsList
+                          .map(v => {
+                            const vp = Number(v.price) || 0;
+                            const vo = Number((v as any).originalPrice) || 0;
+                            return vo > vp ? vo : 0;
+                          })
+                          .filter(vo => vo > 0);
+                        liveOrig = validOrigs.length > 0 ? Math.max(...validOrigs) : 0;
+                      } else {
+                        liveOrig = baseOriginalPrice > activePriceForCompare ? baseOriginalPrice : 0;
+                      }
+                      return liveOrig > activePriceForCompare ? (
+                        <span className="text-xs text-gray-400 line-through">
+                          ₫{liveOrig.toLocaleString('vi-VN')}
+                        </span>
+                      ) : null;
+                    })()}
                   </div>
                   {currentPreviewVariant && liveMinP !== liveMaxP && (
                     <span className="text-[10px] text-gray-500 font-medium">
