@@ -1,5 +1,5 @@
+import "dotenv/config";
 import express from "express";
-import { createServer as createViteServer } from "vite";
 import path from "path";
 import fs from "fs";
 import dns from "node:dns";
@@ -1677,7 +1677,6 @@ interface GeminiAttemptSpec {
 
 function getOrderedGeminiAttempts(): GeminiAttemptSpec[] {
   const base: GeminiAttemptSpec[] = [
-    { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, timeoutMs: 10000 },
     { model: "gemini-3.5-flash-lite", timeoutMs: 12000 },
     { model: "gemini-3.1-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 12000 }
   ];
@@ -2018,7 +2017,9 @@ app.use("/uploads", express.static(uploadsDir));
 
 // Vite / Production static middleware setup (non-blocking port bind)
 async function setupVite() {
-  if (process.env.NODE_ENV !== "production") {
+  if (process.env.NODE_ENV !== "production" && process.env.VERCEL !== "1") {
+    // Chỉ nạp Vite khi chạy dev trên máy, tránh Vercel phải tải Rollup (gây crash serverless)
+    const { createServer: createViteServer } = await import("vite");
     return await createViteServer({
       server: {
         middlewareMode: true,
