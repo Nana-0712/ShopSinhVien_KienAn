@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import cors from "cors";
 import nodemailer from "nodemailer";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
-import { initializeApp, getApps, getApp, type App as FirebaseAdminApp } from "firebase-admin/app";
+import { initializeApp, getApps, getApp, cert, type App as FirebaseAdminApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
 dns.setDefaultResultOrder("ipv4first");
@@ -482,21 +482,34 @@ function getAdminFirestore(): Firestore | null {
   if (cachedAdminDb) return cachedAdminDb;
   try {
     const configPath = path.join(process.cwd(), "firebase-applet-config.json");
-    if (!fs.existsSync(configPath)) {
-      firebaseAdminInitError = "Không tìm thấy file firebase-applet-config.json";
-      return null;
+    const rawCfg: any = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, "utf8")) : {};
+
+    // Trên Vercel không có sẵn quyền Google Cloud như AI Studio -> cần khóa Service Account
+    const serviceAccountRaw = (process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
+    let serviceAccount: any = null;
+    if (serviceAccountRaw) {
+      const jsonText = serviceAccountRaw.startsWith("{")
+        ? serviceAccountRaw
+        : Buffer.from(serviceAccountRaw, "base64").toString("utf8");
+      serviceAccount = JSON.parse(jsonText);
+      if (typeof serviceAccount.private_key === "string") {
+        serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, "\n");
+      }
     }
-    const rawCfg = JSON.parse(fs.readFileSync(configPath, "utf8"));
-    const projectId = typeof rawCfg?.projectId === "string" ? rawCfg.projectId.trim() : "";
-    const firestoreDatabaseId =
-      typeof rawCfg?.firestoreDatabaseId === "string" ? rawCfg.firestoreDatabaseId.trim() : "";
+
+    const projectId = String(
+      process.env.FIREBASE_PROJECT_ID || serviceAccount?.project_id || rawCfg?.projectId || ""
+    ).trim();
+    const firestoreDatabaseId = String(
+      process.env.FIRESTORE_DATABASE_ID || rawCfg?.firestoreDatabaseId || ""
+    ).trim();
 
     if (!projectId || projectId === "remixed-project-id" || firestoreDatabaseId === "remixed-firestore-database-id") {
       firebaseAdminInitError = "Firebase chưa được cấu hình (đang dùng giá trị mẫu).";
       return null;
     }
 
-    const adminApp: FirebaseAdminApp = getApps().length ? getApp() : initializeApp({ projectId });
+    const adminApp: FirebaseAdminApp = getApps().length ? getApp() : initializeApp(serviceAccount ? { credential: cert(serviceAccount), projectId } : { projectId });
     cachedAdminDb =
       firestoreDatabaseId && firestoreDatabaseId !== "(default)"
         ? getFirestore(adminApp, firestoreDatabaseId)
@@ -542,69 +555,63 @@ function verifySepayWebhookRequest(req: any): {
   reason?: string;
 } {
   const webhookSecret = (process.env.SEPAY_WEBHOOK_SECRET || "").trim();
-  if (!webhookSecret) {
+  const expectedApiKey = (process.env.SEPAY_API_KEY || "").trim();
+
+  if (!webhookSecret && !expectedApiKey) {
     return {
       configured: false,
       valid: false,
-      reason: "Chưa cấu hình SEPAY_WEBHOOK_SECRET trong biến môi trường máy chủ."
+      reason: "Chưa cấu hình SEPAY_API_KEY (hoặc SEPAY_WEBHOOK_SECRET) trong biến môi trường máy chủ."
     };
   }
 
-  // Nếu có cấu hình thêm SEPAY_API_KEY và request gửi header Authorization, kiểm tra luôn theo chuẩn Apikey/Bearer
-  const expectedApiKey = (process.env.SEPAY_API_KEY || "").trim();
-  const authHeader = String(req.headers?.["authorization"] || "").trim();
-  if (expectedApiKey && authHeader) {
+  // Cách 1 (khuyên dùng trên Vercel): SePay gửi header "Authorization: Apikey <API_KEY>"
+  if (expectedApiKey) {
+    const authHeader = String(req.headers?.["authorization"] || "").trim();
     const providedKey = authHeader.replace(/^(Apikey|Bearer)\s+/i, "").trim();
-    if (!timingSafeEqualStrings(providedKey, expectedApiKey)) {
-      return { configured: true, valid: false, reason: "Authorization API Key không hợp lệ." };
+    if (providedKey && timingSafeEqualStrings(providedKey, expectedApiKey)) {
+      return { configured: true, valid: true };
+    }
+    if (!webhookSecret) {
+      return { configured: true, valid: false, reason: "Authorization API Key không hợp lệ hoặc bị thiếu." };
     }
   }
 
-  const rawSigHeader = String(
-    req.headers?.["x-sepay-signature"] ||
-      req.headers?.["x-signature"] ||
-      req.headers?.["x-hub-signature-256"] ||
-      req.headers?.["signature"] ||
-      ""
-  ).trim();
-
+  // Cách 2: HMAC-SHA256 theo chuẩn SePay
+  // X-SePay-Signature: sha256=<hex>, ký trên chuỗi "{X-SePay-Timestamp}.{raw_body}"
+  const rawSigHeader = String(req.headers?.["x-sepay-signature"] || "").trim();
+  const timestampHeader = String(req.headers?.["x-sepay-timestamp"] || "").trim();
   if (!rawSigHeader) {
-    return {
-      configured: true,
-      valid: false,
-      reason: "Thiếu chữ ký xác thực HMAC-SHA256 (X-Sepay-Signature / X-Signature)."
-    };
+    return { configured: true, valid: false, reason: "Thiếu header X-SePay-Signature." };
   }
 
   const rawBodyBuf: Buffer = Buffer.isBuffer(req.rawBody)
     ? req.rawBody
     : Buffer.from(JSON.stringify(req.body || {}), "utf8");
+  const cleanedSig = rawSigHeader.replace(/^sha256=/i, "").trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(cleanedSig)) {
+    return { configured: true, valid: false, reason: "Định dạng chữ ký HMAC không hợp lệ." };
+  }
+  const providedBuf = Buffer.from(cleanedSig, "hex");
 
-  const expectedDigest = crypto.createHmac("sha256", webhookSecret).update(rawBodyBuf).digest();
-  const cleanedSig = rawSigHeader.replace(/^sha256=/i, "").trim();
+  const candidates: Buffer[] = [];
+  if (timestampHeader) {
+    const ts = Number(timestampHeader);
+    if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 300) {
+      return { configured: true, valid: false, reason: "X-SePay-Timestamp không hợp lệ hoặc đã quá 5 phút." };
+    }
+    candidates.push(Buffer.concat([Buffer.from(`${timestampHeader}.`, "utf8"), rawBodyBuf]));
+  }
+  candidates.push(rawBodyBuf);
 
-  // Hỗ trợ cả chữ ký dạng hex (64 ký tự) và base64
-  if (/^[0-9a-fA-F]{64}$/.test(cleanedSig)) {
-    const providedBuf = Buffer.from(cleanedSig, "hex");
-    if (providedBuf.length === expectedDigest.length && crypto.timingSafeEqual(providedBuf, expectedDigest)) {
+  for (const signed of candidates) {
+    const expected = crypto.createHmac("sha256", webhookSecret).update(signed).digest();
+    if (expected.length === providedBuf.length && crypto.timingSafeEqual(expected, providedBuf)) {
       return { configured: true, valid: true };
     }
   }
 
-  try {
-    const providedB64 = Buffer.from(cleanedSig, "base64");
-    if (providedB64.length === expectedDigest.length && crypto.timingSafeEqual(providedB64, expectedDigest)) {
-      return { configured: true, valid: true };
-    }
-  } catch {
-    /* ignore base64 parse error */
-  }
-
-  return {
-    configured: true,
-    valid: false,
-    reason: "Chữ ký HMAC-SHA256 không khớp."
-  };
+  return { configured: true, valid: false, reason: "Chữ ký HMAC-SHA256 không khớp." };
 }
 
 function extractSepayOrderCode(payload: any): string | null {
