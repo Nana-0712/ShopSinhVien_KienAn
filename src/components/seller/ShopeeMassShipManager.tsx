@@ -255,9 +255,20 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
           const carrier = ord.shippingCarrier || 'SPX Express';
           const senderPhone = pickupAddress.phone || '039 6265 421';
           const senderAddr = `${pickupAddress.specificAddress || '165 Phan Đăng Lưu'}, ${pickupAddress.ward || 'P. Phù Liễn'}, ${pickupAddress.district || 'Q. Kiến An'}, ${pickupAddress.city || 'TP. Hải Phòng'}`;
-          const receiverName = ord.customerName || ord.shippingAddress?.name || 'Khách hàng';
-          const receiverPhone = ord.customerPhone || ord.shippingAddress?.phone || '';
-          const receiverAddr = ord.shippingAddress?.address || ord.shippingAddress?.fullAddress || 'Địa chỉ giao hàng';
+          const cust = ord.customer || {};
+          const shipAddr = ord.shippingAddress || {};
+          const receiverName = cust.name || ord.customerName || shipAddr.name || 'Khách hàng';
+          const receiverPhone = cust.phone || ord.customerPhone || ord.phone || shipAddr.phone || '';
+          const composedReceiverAddr = [
+            cust.specificAddress || cust.address || shipAddr.specificAddress || shipAddr.address,
+            cust.ward || shipAddr.ward,
+            cust.district || shipAddr.district,
+            cust.city || cust.province || shipAddr.city || shipAddr.province
+          ]
+            .map((part) => String(part || '').trim())
+            .filter(Boolean)
+            .join(', ');
+          const receiverAddr = composedReceiverAddr || cust.fullAddress || shipAddr.fullAddress || ord.address || 'Địa chỉ giao hàng';
           const isPaid = ord.paymentStatus === 'paid' || ord.paymentMethod === 'wallet' || ord.customer?.paymentMethod === 'wallet';
           const codAmount = isPaid ? '0 đ (ĐÃ THANH TOÁN)' : `${Number(ord.total || 0).toLocaleString('vi-VN')} đ`;
 
@@ -1866,9 +1877,20 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
                 const carrier = ord.shippingCarrier || 'SPX Express';
                 const senderPhone = pickupAddress.phone || '039 6265 421';
                 const senderAddr = `${pickupAddress.specificAddress || '165 Phan Đăng Lưu'}, ${pickupAddress.ward || 'P. Phù Liễn'}, ${pickupAddress.district || 'Q. Kiến An'}, ${pickupAddress.city || 'TP. Hải Phòng'}`;
-                const receiverName = ord.customerName || ord.shippingAddress?.name || 'Khách hàng';
-                const receiverPhone = ord.customerPhone || ord.shippingAddress?.phone || '';
-                const receiverAddr = ord.shippingAddress?.address || ord.shippingAddress?.fullAddress || 'Địa chỉ nhận hàng';
+                const cust = ord.customer || {};
+                const shipAddr = ord.shippingAddress || {};
+                const receiverName = cust.name || ord.customerName || shipAddr.name || 'Khách hàng';
+                const receiverPhone = cust.phone || ord.customerPhone || ord.phone || shipAddr.phone || '';
+                const composedReceiverAddr = [
+                  cust.specificAddress || cust.address || shipAddr.specificAddress || shipAddr.address,
+                  cust.ward || shipAddr.ward,
+                  cust.district || shipAddr.district,
+                  cust.city || cust.province || shipAddr.city || shipAddr.province
+                ]
+                  .map((part) => String(part || '').trim())
+                  .filter(Boolean)
+                  .join(', ');
+                const receiverAddr = composedReceiverAddr || cust.fullAddress || shipAddr.fullAddress || ord.address || 'Địa chỉ nhận hàng';
                 const isPaid = ord.paymentStatus === 'paid' || ord.paymentMethod === 'wallet' || ord.customer?.paymentMethod === 'wallet';
                 const codAmount = isPaid ? '0 đ (ĐÃ THANH TOÁN)' : `${Number(ord.total || 0).toLocaleString('vi-VN')} đ`;
 
@@ -1879,7 +1901,6 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
                       <div>
                         <div className="text-lg font-black tracking-wider uppercase">SHOP SINH VIÊN</div>
                         <div className="text-[11px] text-gray-700 font-medium">Văn phòng phẩm & Phụ kiện học sinh, sinh viên</div>
-                        <div className="text-[10px] text-gray-600">Hotline: 039 6265 421 • Email: hotro@shopsinhvien.vn</div>
                       </div>
                       <div className="text-right">
                         <span className="inline-block border-2 border-black px-3 py-1 text-xs font-black uppercase rounded">
