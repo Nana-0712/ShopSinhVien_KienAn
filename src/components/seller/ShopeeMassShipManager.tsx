@@ -136,9 +136,77 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
     safeGetJsonObject<Record<string, { waybill?: boolean; packing?: boolean; picking?: boolean }>>('shop_mass_printed_orders', {})
   );
 
+  const hasAnySlipSelected =
+    slipOptions.picking || slipOptions.waybill_and_packing || slipOptions.waybill || slipOptions.packing;
+
+  const getSelectedSlipOutputLabel = () => {
+    if (slipOptions.waybill_and_packing) return 'Phiếu gửi hàng và Phiếu đóng gói';
+    if (slipOptions.picking) return 'Phiếu xuất hàng';
+    if (slipOptions.waybill) return 'Phiếu gửi hàng';
+    if (slipOptions.packing) return 'Phiếu đóng gói';
+    return 'Chưa chọn loại phiếu';
+  };
+
+  const handleSelectSlipOption = (
+    option: 'picking' | 'waybill_and_packing' | 'waybill' | 'packing',
+    checked: boolean
+  ) => {
+    setSlipOptions((prev) => {
+      if (option === 'picking') {
+        return checked
+          ? { picking: true, waybill_and_packing: false, waybill: false, packing: false }
+          : { picking: false, waybill_and_packing: false, waybill: false, packing: false };
+      }
+      if (option === 'waybill_and_packing') {
+        return checked
+          ? { picking: false, waybill_and_packing: true, waybill: true, packing: true }
+          : { picking: false, waybill_and_packing: false, waybill: false, packing: false };
+      }
+      if (option === 'waybill') {
+        if (!checked) {
+          if (prev.waybill_and_packing) {
+            return { picking: false, waybill_and_packing: false, waybill: false, packing: true };
+          }
+          return { picking: false, waybill_and_packing: false, waybill: false, packing: false };
+        }
+        return { picking: false, waybill_and_packing: false, waybill: true, packing: false };
+      }
+      // option === 'packing'
+      if (!checked) {
+        if (prev.waybill_and_packing) {
+          return { picking: false, waybill_and_packing: false, waybill: true, packing: false };
+        }
+        return { picking: false, waybill_and_packing: false, waybill: false, packing: false };
+      }
+      return { picking: false, waybill_and_packing: false, waybill: false, packing: true };
+    });
+  };
+
+  const getOrderReceiverInfo = (ord: any) => {
+    const cust = ord?.customer || {};
+    const shipAddr = ord?.shippingAddress || {};
+    const receiverName = cust.name || ord?.customerName || shipAddr.name || 'Khách hàng';
+    const receiverPhone = cust.phone || ord?.customerPhone || ord?.phone || shipAddr.phone || '';
+    const composedReceiverAddr = [
+      cust.specificAddress || cust.address || shipAddr.specificAddress || shipAddr.address,
+      cust.ward || shipAddr.ward,
+      cust.district || shipAddr.district,
+      cust.city || cust.province || shipAddr.city || shipAddr.province
+    ]
+      .map((part) => String(part || '').trim())
+      .filter(Boolean)
+      .join(', ');
+    const receiverAddr = composedReceiverAddr || cust.fullAddress || shipAddr.fullAddress || ord?.address || 'Địa chỉ nhận hàng';
+    return { receiverName, receiverPhone, receiverAddr, note: cust.note || ord?.note || '' };
+  };
+
   // Helper to open real print window for selected orders
   const handlePrintSlipsReal = (orderList: any[]) => {
     if (orderList.length === 0) return;
+    if (!hasAnySlipSelected) {
+      showAlert("Vui lòng chọn loại phiếu cần tạo!", "warning");
+      return;
+    }
 
     // Build printable HTML string
     const slipsHtml = `
@@ -357,15 +425,16 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
     setActivePrintOrders(orderList);
     setShowInPagePrintPreview(true);
 
-    // 2. Mark orders as printed
+    // 2. Mark orders as printed according to selected slip type(s)
     if (canEdit) {
       const updated = { ...printedOrders };
       orderList.forEach(o => {
+        const prev = updated[String(o.id)] || {};
         updated[String(o.id)] = {
-          ...updated[String(o.id)],
-          waybill: true,
-          packing: slipOptions.packing,
-          picking: slipOptions.picking
+          ...prev,
+          waybill: Boolean(prev.waybill || slipOptions.waybill || slipOptions.waybill_and_packing),
+          packing: Boolean(prev.packing || slipOptions.packing || slipOptions.waybill_and_packing),
+          picking: Boolean(prev.picking || slipOptions.picking)
         };
       });
       setPrintedOrders(updated);
@@ -1390,7 +1459,7 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
                       type="checkbox"
                       disabled={isSelectionEmpty}
                       checked={slipOptions.picking}
-                      onChange={e => setSlipOptions(prev => ({ ...prev, picking: e.target.checked }))}
+                      onChange={e => handleSelectSlipOption('picking', e.target.checked)}
                       className="w-4 h-4 rounded border-gray-300 text-[#ee4d2d] focus:ring-[#ee4d2d] cursor-pointer disabled:cursor-not-allowed"
                     />
                     <span className="font-semibold text-gray-800 text-xs">Phiếu xuất hàng</span>
@@ -1402,7 +1471,7 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
                       type="checkbox"
                       disabled={isSelectionEmpty}
                       checked={slipOptions.waybill_and_packing}
-                      onChange={e => setSlipOptions(prev => ({ ...prev, waybill_and_packing: e.target.checked }))}
+                      onChange={e => handleSelectSlipOption('waybill_and_packing', e.target.checked)}
                       className="w-4 h-4 rounded border-gray-300 text-[#ee4d2d] focus:ring-[#ee4d2d] cursor-pointer disabled:cursor-not-allowed"
                     />
                     <span className="font-semibold text-gray-800 text-xs flex items-center gap-1">
@@ -1418,42 +1487,44 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
                         type="checkbox"
                         disabled={isSelectionEmpty}
                         checked={slipOptions.waybill}
-                        onChange={e => setSlipOptions(prev => ({ ...prev, waybill: e.target.checked }))}
+                        onChange={e => handleSelectSlipOption('waybill', e.target.checked)}
                         className="w-4 h-4 rounded border-gray-300 text-[#ee4d2d] focus:ring-[#ee4d2d] cursor-pointer disabled:cursor-not-allowed"
                       />
                       <span className="font-semibold text-gray-800 text-xs">Phiếu gửi hàng</span>
                     </label>
 
-                    {/* Sub options: In thường vs In nhiệt */}
-                    <div className="bg-gray-50/80 p-3.5 rounded-xl space-y-2 border border-gray-100 ml-7">
-                      <div className="flex items-center gap-6">
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input 
-                            type="radio"
-                            name="waybillFormat"
-                            disabled={isSelectionEmpty}
-                            checked={waybillFormat === 'regular'}
-                            onChange={() => setWaybillFormat('regular')}
-                            className="accent-[#ee4d2d] cursor-pointer disabled:cursor-not-allowed"
-                          />
-                          <span className="text-gray-700 font-medium">In thường</span>
-                        </label>
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input 
-                            type="radio"
-                            name="waybillFormat"
-                            disabled={isSelectionEmpty}
-                            checked={waybillFormat === 'thermal'}
-                            onChange={() => setWaybillFormat('thermal')}
-                            className="accent-[#ee4d2d] cursor-pointer disabled:cursor-not-allowed"
-                          />
-                          <span className="text-gray-900 font-bold">In nhiệt (Thermal)</span>
-                        </label>
+                    {/* Sub options: In thường vs In nhiệt (chỉ hiện khi tích chọn Phiếu gửi hàng) */}
+                    {slipOptions.waybill && (
+                      <div className="bg-gray-50/80 p-3.5 rounded-xl space-y-2 border border-gray-100 ml-7">
+                        <div className="flex items-center gap-6">
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input 
+                              type="radio"
+                              name="waybillFormat"
+                              disabled={isSelectionEmpty}
+                              checked={waybillFormat === 'regular'}
+                              onChange={() => setWaybillFormat('regular')}
+                              className="accent-[#ee4d2d] cursor-pointer disabled:cursor-not-allowed"
+                            />
+                            <span className="text-gray-700 font-medium">In thường</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input 
+                              type="radio"
+                              name="waybillFormat"
+                              disabled={isSelectionEmpty}
+                              checked={waybillFormat === 'thermal'}
+                              onChange={() => setWaybillFormat('thermal')}
+                              className="accent-[#ee4d2d] cursor-pointer disabled:cursor-not-allowed"
+                            />
+                            <span className="text-gray-900 font-bold">In nhiệt (Thermal)</span>
+                          </label>
+                        </div>
+                        <p className="text-[11px] text-gray-400 leading-normal">
+                          In nhiệt phiếu gửi hàng bằng cách kết nối máy tính / máy tính xách tay của bạn với máy in nhiệt
+                        </p>
                       </div>
-                      <p className="text-[11px] text-gray-400 leading-normal">
-                        In nhiệt phiếu gửi hàng bằng cách kết nối máy tính / máy tính xách tay của bạn với máy in nhiệt
-                      </p>
-                    </div>
+                    )}
                   </div>
 
                   {/* 4. Phiếu đóng gói */}
@@ -1463,7 +1534,7 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
                         type="checkbox"
                         disabled={isSelectionEmpty}
                         checked={slipOptions.packing}
-                        onChange={e => setSlipOptions(prev => ({ ...prev, packing: e.target.checked }))}
+                        onChange={e => handleSelectSlipOption('packing', e.target.checked)}
                         className="w-4 h-4 rounded border-gray-300 text-[#ee4d2d] focus:ring-[#ee4d2d] cursor-pointer disabled:cursor-not-allowed"
                       />
                       <span className="font-semibold text-gray-800 text-xs">Phiếu đóng gói</span>
@@ -1503,8 +1574,7 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
                     <div className="bg-gray-50/80 p-3 rounded-xl border border-gray-100 flex items-center gap-2.5">
                       <FileText className="w-5 h-5 text-red-500 fill-red-50 shrink-0" />
                       <span className="font-semibold text-gray-900 text-xs">
-                        {slipOptions.waybill ? 'Phiếu gửi hàng' : (slipOptions.picking ? 'Phiếu xuất hàng' : (slipOptions.packing ? 'Phiếu đóng gói' : 'Chưa chọn loại phiếu'))}
-                        {slipOptions.waybill_and_packing ? ' + Phiếu đóng gói' : ''}
+                        {getSelectedSlipOutputLabel()}
                       </span>
                     </div>
                   </div>
@@ -1514,7 +1584,7 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
               {/* Action Button: Tạo phiếu đã chọn (Border Red / Coral button) */}
               <button
                 type="button"
-                disabled={isSelectionEmpty || filteredOrders.length === 0}
+                disabled={isSelectionEmpty || filteredOrders.length === 0 || !hasAnySlipSelected}
                 onClick={() => {
                   if (filteredOrders.length === 0) {
                     showAlert("Không có đơn hàng nào để tạo phiếu!", "warning");
@@ -1522,6 +1592,10 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
                   }
                   if (selectedOrderIds.length === 0) {
                     showAlert("Vui lòng tích chọn ít nhất 1 đơn hàng để tạo phiếu!", "warning");
+                    return;
+                  }
+                  if (!hasAnySlipSelected) {
+                    showAlert("Vui lòng chọn loại phiếu cần tạo!", "warning");
                     return;
                   }
                   const ordersToPrint = orders.filter(o => selectedOrderIds.includes(String(o.id)));
@@ -1541,8 +1615,7 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
               </button>
 
               <p className="text-[11px] text-gray-400 text-center leading-normal">
-                Vui lòng cho phép hiển thị màn hình pop-up trên trình duyệt để xem trước phiếu.
-                Vui lòng cho phép hiển thị màn hình pop-up trên trình duyệt để xem trước phiếu.
+                Chọn 1 loại phiếu ở trên rồi bấm tạo phiếu để xem trước và in.
               </p>
             </div>
           )}
@@ -1804,206 +1877,506 @@ export const ShopeeMassShipManager: React.FC<ShopeeMassShipManagerProps> = ({
       )}
 
       {/* DEDICATED FULL-PAGE PRINT SCREEN (REAL PRINT FOR SHOP SINH VIEN) */}
-      {showInPagePrintPreview && (
-        <div className="fixed inset-0 z-[200] bg-[#f3f4f6] flex flex-col overflow-y-auto animate-fade-in">
-          {/* Printable Styles */}
-          <style>{`
-            @media print {
-              body * { visibility: hidden !important; }
-              #printable-slip-area, #printable-slip-area * { visibility: visible !important; }
-              #printable-slip-area {
-                position: absolute !important;
-                left: 0 !important;
-                top: 0 !important;
-                width: 100% !important;
-                margin: 0 !important;
-                padding: 0 !important;
-                background: white !important;
-              }
-              .no-print { display: none !important; }
-              .slip-page-item {
-                page-break-after: always !important;
-                break-after: page !important;
-                border: 2px solid #000 !important;
-                margin-bottom: 20px !important;
-              }
-            }
-          `}</style>
+      {showInPagePrintPreview && (() => {
+        const previewOrders = activePrintOrders.length > 0
+          ? activePrintOrders
+          : orders.filter(o => selectedOrderIds.includes(String(o.id)));
+        const activeSlipLabel = getSelectedSlipOutputLabel();
 
-          {/* Top Sticky Header (No Print) */}
-          <header className="no-print sticky top-0 z-50 bg-white border-b border-gray-200 px-6 py-4 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#ee4d2d] text-white flex items-center justify-center font-black">
-                <Printer className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base sm:text-lg font-black text-gray-900 uppercase tracking-tight">
-                  Shop Sinh Viên - Trung Tâm In Phiếu Giao Hàng
-                </h2>
-                <p className="text-xs text-gray-500 font-bold">
-                  Đang xem trước {activePrintOrders.length > 0 ? activePrintOrders.length : selectedOrderIds.length} phiếu giao hàng • Nhấn "In ngay" để mở hộp thoại in của máy in
-                </p>
-              </div>
-            </div>
+        const handleExportPackingExcel = () => {
+          const escapeCsv = (val: unknown) => {
+            const s = String(val ?? '').replace(/"/g, '""');
+            return `"${s}"`;
+          };
+          const headers = ['STT', 'Mã đơn hàng', 'Mã vận đơn', 'Người nhận', 'SĐT', 'Địa chỉ nhận hàng', 'Tên sản phẩm', 'Phân loại', 'Số lượng', 'Ghi chú'];
+          const rows: string[] = [headers.map(escapeCsv).join(',')];
+          let stt = 1;
+          previewOrders.forEach((ord) => {
+            const { receiverName, receiverPhone, receiverAddr, note } = getOrderReceiverInfo(ord);
+            const tCode = ord.trackingCode || ('SV' + String(ord.orderCode || ord.id).replace(/\D/g, '').slice(-8) + 'VN');
+            (ord.items || []).forEach((it: any) => {
+              const opts = it.selectedOptions
+                ? Object.entries(it.selectedOptions).map(([k, v]) => `${k}: ${v}`).join(', ')
+                : '';
+              rows.push([
+                stt++,
+                ord.orderCode || ord.id,
+                tCode,
+                receiverName,
+                receiverPhone,
+                receiverAddr,
+                it.product?.name || it.name || 'Sản phẩm',
+                opts,
+                it.quantity || 1,
+                note
+              ].map(escapeCsv).join(','));
+            });
+          });
+          const blob = new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `phieu-dong-goi-${new Date().toISOString().slice(0, 10)}.csv`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        };
 
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setShowInPagePrintPreview(false)}
-                className="px-5 py-2.5 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all"
-              >
-                <X className="w-4 h-4" />
-                <span>Quay lại Quản lý</span>
-              </button>
+        const renderWaybillSlip = (ord: any, idx: number) => {
+          const tCode = ord.trackingCode || ('SV' + String(ord.orderCode || ord.id).replace(/\D/g, '').slice(-8) + 'VN');
+          const carrier = ord.shippingCarrier || 'SPX Express';
+          const senderPhone = pickupAddress.phone || '039 6265 421';
+          const senderAddr = `${pickupAddress.specificAddress || '165 Phan Đăng Lưu'}, ${pickupAddress.ward || 'P. Phù Liễn'}, ${pickupAddress.district || 'Q. Kiến An'}, ${pickupAddress.city || 'TP. Hải Phòng'}`;
+          const { receiverName, receiverPhone, receiverAddr } = getOrderReceiverInfo(ord);
+          const isPaid = ord.paymentStatus === 'paid' || ord.paymentMethod === 'wallet' || ord.customer?.paymentMethod === 'wallet';
+          const codAmount = isPaid ? '0 đ (ĐÃ THANH TOÁN)' : `${Number(ord.total || 0).toLocaleString('vi-VN')} đ`;
 
-              <button
-                type="button"
-                onClick={() => {
-                  window.print();
-                }}
-                className="px-6 py-2.5 rounded-xl bg-[#ee4d2d] hover:bg-[#d73211] text-white font-black text-xs flex items-center gap-2 shadow-lg shadow-orange-200 cursor-pointer transition-all animate-pulse"
-              >
-                <Printer className="w-4 h-4" />
-                <span>In Ngay ({activePrintOrders.length > 0 ? activePrintOrders.length : selectedOrderIds.length} Phiếu)</span>
-              </button>
-            </div>
-          </header>
-
-          {/* Slips Content */}
-          <main className="flex-grow p-4 sm:p-8 flex flex-col items-center">
-            <div id="printable-slip-area" className="w-full max-w-3xl space-y-8">
-              {(activePrintOrders.length > 0 ? activePrintOrders : orders.filter(o => selectedOrderIds.includes(String(o.id)))).map((ord, idx) => {
-                const tCode = ord.trackingCode || ('SV' + (ord.orderCode || ord.id).toString().replace(/\D/g, '').slice(-8) + 'VN');
-                const carrier = ord.shippingCarrier || 'SPX Express';
-                const senderPhone = pickupAddress.phone || '039 6265 421';
-                const senderAddr = `${pickupAddress.specificAddress || '165 Phan Đăng Lưu'}, ${pickupAddress.ward || 'P. Phù Liễn'}, ${pickupAddress.district || 'Q. Kiến An'}, ${pickupAddress.city || 'TP. Hải Phòng'}`;
-                const cust = ord.customer || {};
-                const shipAddr = ord.shippingAddress || {};
-                const receiverName = cust.name || ord.customerName || shipAddr.name || 'Khách hàng';
-                const receiverPhone = cust.phone || ord.customerPhone || ord.phone || shipAddr.phone || '';
-                const composedReceiverAddr = [
-                  cust.specificAddress || cust.address || shipAddr.specificAddress || shipAddr.address,
-                  cust.ward || shipAddr.ward,
-                  cust.district || shipAddr.district,
-                  cust.city || cust.province || shipAddr.city || shipAddr.province
-                ]
-                  .map((part) => String(part || '').trim())
-                  .filter(Boolean)
-                  .join(', ');
-                const receiverAddr = composedReceiverAddr || cust.fullAddress || shipAddr.fullAddress || ord.address || 'Địa chỉ nhận hàng';
-                const isPaid = ord.paymentStatus === 'paid' || ord.paymentMethod === 'wallet' || ord.customer?.paymentMethod === 'wallet';
-                const codAmount = isPaid ? '0 đ (ĐÃ THANH TOÁN)' : `${Number(ord.total || 0).toLocaleString('vi-VN')} đ`;
-
-                return (
-                  <div key={ord.id || idx} className="slip-page-item bg-white border-2 border-black p-6 rounded-none shadow-md text-black font-sans">
-                    {/* Header */}
-                    <div className="flex justify-between items-start border-b-2 border-black pb-3 mb-3">
-                      <div>
-                        <div className="text-lg font-black tracking-wider uppercase">SHOP SINH VIÊN</div>
-                        <div className="text-[11px] text-gray-700 font-medium">Văn phòng phẩm & Phụ kiện học sinh, sinh viên</div>
-                      </div>
-                      <div className="text-right">
-                        <span className="inline-block border-2 border-black px-3 py-1 text-xs font-black uppercase rounded">
-                          {carrier}
-                        </span>
-                        <div className="text-[10px] text-gray-600 mt-1">Chuẩn giao hàng Shop Sinh Viên</div>
-                      </div>
-                    </div>
-
-                    {/* Barcode & Tracking */}
-                    <div className="text-center border-b-2 border-black pb-3 mb-3">
-                      <div className="font-mono text-2xl font-black tracking-[6px] py-1 select-none">
-                        ||| | ||||| || |||| ||| ||| |||
-                      </div>
-                      <div className="text-xs font-black tracking-wider">
-                        MÃ VẬN ĐƠN: <span className="font-mono text-sm underline">{tCode}</span>
-                      </div>
-                      <div className="text-[11px] font-bold text-gray-700 mt-0.5">
-                        Mã đơn hàng: #{ord.orderCode || ord.id}
-                      </div>
-                    </div>
-
-                    {/* Sender and Receiver Grid */}
-                    <div className="grid grid-cols-2 gap-4 border-b-2 border-black pb-3 mb-3 text-xs leading-relaxed">
-                      <div className="border-r border-dashed border-gray-400 pr-3">
-                        <div className="font-black uppercase text-[10px] text-gray-600 mb-1">TỪ (NGƯỜI GỬI):</div>
-                        <div className="font-black text-sm">Shop Sinh Viên</div>
-                        <div className="font-bold">SĐT: {senderPhone}</div>
-                        <div className="text-gray-800">{senderAddr}</div>
-                      </div>
-
-                      <div className="pl-1">
-                        <div className="font-black uppercase text-[10px] text-gray-600 mb-1">ĐẾN (NGƯỜI NHẬN):</div>
-                        <div className="font-black text-sm">{receiverName}</div>
-                        <div className="font-bold">SĐT: {receiverPhone || '---'}</div>
-                        <div className="text-gray-800">{receiverAddr}</div>
-                      </div>
-                    </div>
-
-                    {/* COD Box */}
-                    <div className="border-2 border-black p-3 mb-3 bg-gray-50 flex justify-between items-center">
-                      <div>
-                        <div className="text-[11px] font-black uppercase tracking-wider">TIỀN THU NGƯỜI NHẬN (COD):</div>
-                        <div className="text-[10px] text-gray-500 font-medium">Chỉ thu đúng số tiền ghi trên phiếu</div>
-                      </div>
-                      <div className="text-xl font-black text-black">
-                        {codAmount}
-                      </div>
-                    </div>
-
-                    {/* Items Table */}
-                    <div className="border border-black mb-3">
-                      <table className="w-full text-left text-xs border-collapse">
-                        <thead>
-                          <tr className="bg-gray-100 border-b border-black text-[10px] font-black uppercase">
-                            <th className="p-2 border-r border-black w-8 text-center">STT</th>
-                            <th className="p-2 border-r border-black">Tên sản phẩm</th>
-                            <th className="p-2 border-r border-black w-32">Phân loại</th>
-                            <th className="p-2 w-16 text-center">SL</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(ord.items || []).map((it: any, itIdx: number) => (
-                            <tr key={itIdx} className="border-b border-gray-300 last:border-b-0 text-xs">
-                              <td className="p-2 border-r border-black text-center font-bold">{itIdx + 1}</td>
-                              <td className="p-2 border-r border-black font-semibold">{it.product?.name || it.name || 'Sản phẩm'}</td>
-                              <td className="p-2 border-r border-black text-gray-600 text-[11px]">
-                                {it.selectedOptions ? Object.entries(it.selectedOptions).map(([k, v]) => `${k}: ${v}`).join(', ') : '---'}
-                              </td>
-                              <td className="p-2 text-center font-black">{it.quantity || 1}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* Shipping instructions */}
-                    <div className="bg-gray-50 p-2.5 rounded border border-gray-300 text-[11px] mb-3 leading-normal">
-                      <strong>Chỉ dẫn giao hàng:</strong> Cho khách xem hàng, không thử hàng. Hàng văn phòng phẩm dễ móp gãy xin nhẹ tay!
-                    </div>
-
-                    {/* Signatures */}
-                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-dashed border-gray-400 text-center text-[10px] text-gray-600">
-                      <div>
-                        <div>Ngày in phiếu:</div>
-                        <div className="font-bold text-black mt-1">{new Date().toLocaleDateString('vi-VN')}</div>
-                      </div>
-                      <div>
-                        <div>Chữ ký người gửi:</div>
-                        <div className="mt-8 text-[9px] italic">(Shop Sinh Viên)</div>
-                      </div>
-                      <div>
-                        <div>Chữ ký người nhận:</div>
-                        <div className="mt-8 text-[9px] italic">(Ký & ghi rõ họ tên)</div>
-                      </div>
-                    </div>
+          return (
+            <div
+              key={`waybill-${ord.id || idx}`}
+              className="slip-page-item bg-white border-2 border-black p-6 rounded-none shadow-md text-black font-sans w-full"
+            >
+              {/* Header */}
+              <div className="flex justify-between items-start border-b-2 border-black pb-3 mb-3">
+                <div>
+                  <div className="text-lg font-black tracking-wider uppercase">SHOP SINH VIÊN</div>
+                  <div className="text-[11px] text-gray-700 font-medium">Văn phòng phẩm & Phụ kiện học sinh, sinh viên</div>
+                  <div className="text-[10px] font-black uppercase tracking-wider text-gray-900 mt-1">
+                    PHIẾU GỬI HÀNG ({waybillFormat === 'thermal' ? 'In nhiệt' : 'In thường'})
                   </div>
-                );
-              })}
+                </div>
+                <div className="text-right">
+                  <span className="inline-block border-2 border-black px-3 py-1 text-xs font-black uppercase rounded">
+                    {carrier}
+                  </span>
+                  <div className="text-[10px] text-gray-600 mt-1">Chuẩn giao hàng Shop Sinh Viên</div>
+                </div>
+              </div>
+
+              {/* Barcode & Tracking */}
+              <div className="text-center border-b-2 border-black pb-3 mb-3">
+                <div className="font-mono text-2xl font-black tracking-[6px] py-1 select-none">
+                  ||| | ||||| || |||| ||| ||| |||
+                </div>
+                <div className="text-xs font-black tracking-wider">
+                  MÃ VẬN ĐƠN: <span className="font-mono text-sm underline">{tCode}</span>
+                </div>
+                <div className="text-[11px] font-bold text-gray-700 mt-0.5">
+                  Mã đơn hàng: #{ord.orderCode || ord.id}
+                </div>
+              </div>
+
+              {/* Sender and Receiver Grid */}
+              <div className="grid grid-cols-2 gap-4 border-b-2 border-black pb-3 mb-3 text-xs leading-relaxed">
+                <div className="border-r border-dashed border-gray-400 pr-3">
+                  <div className="font-black uppercase text-[10px] text-gray-600 mb-1">TỪ (NGƯỜI GỬI):</div>
+                  <div className="font-black text-sm">Shop Sinh Viên</div>
+                  <div className="font-bold">SĐT: {senderPhone}</div>
+                  <div className="text-gray-800">{senderAddr}</div>
+                </div>
+
+                <div className="pl-1">
+                  <div className="font-black uppercase text-[10px] text-gray-600 mb-1">ĐẾN (NGƯỜI NHẬN):</div>
+                  <div className="font-black text-sm">{receiverName}</div>
+                  <div className="font-bold">SĐT: {receiverPhone || '---'}</div>
+                  <div className="text-gray-800">{receiverAddr}</div>
+                </div>
+              </div>
+
+              {/* COD Box */}
+              <div className="border-2 border-black p-3 mb-3 bg-gray-50 flex justify-between items-center">
+                <div>
+                  <div className="text-[11px] font-black uppercase tracking-wider">TIỀN THU NGƯỜI NHẬN (COD):</div>
+                  <div className="text-[10px] text-gray-500 font-medium">Chỉ thu đúng số tiền ghi trên phiếu</div>
+                </div>
+                <div className="text-xl font-black text-black">
+                  {codAmount}
+                </div>
+              </div>
+
+              {/* Items Table */}
+              <div className="border border-black mb-3">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-gray-100 border-b border-black text-[10px] font-black uppercase">
+                      <th className="p-2 border-r border-black w-8 text-center">STT</th>
+                      <th className="p-2 border-r border-black">Tên sản phẩm</th>
+                      <th className="p-2 border-r border-black w-32">Phân loại</th>
+                      <th className="p-2 w-16 text-center">SL</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(ord.items || []).map((it: any, itIdx: number) => (
+                      <tr key={itIdx} className="border-b border-gray-300 last:border-b-0 text-xs">
+                        <td className="p-2 border-r border-black text-center font-bold">{itIdx + 1}</td>
+                        <td className="p-2 border-r border-black font-semibold">{it.product?.name || it.name || 'Sản phẩm'}</td>
+                        <td className="p-2 border-r border-black text-gray-600 text-[11px]">
+                          {it.selectedOptions ? Object.entries(it.selectedOptions).map(([k, v]) => `${k}: ${v}`).join(', ') : '---'}
+                        </td>
+                        <td className="p-2 text-center font-black">{it.quantity || 1}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Shipping instructions */}
+              <div className="bg-gray-50 p-2.5 rounded border border-gray-300 text-[11px] mb-3 leading-normal">
+                <strong>Chỉ dẫn giao hàng:</strong> Cho khách xem hàng, không thử hàng. Hàng văn phòng phẩm dễ móp gãy xin nhẹ tay!
+              </div>
+
+              {/* Signatures */}
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-dashed border-gray-400 text-center text-[10px] text-gray-600">
+                <div>
+                  <div>Ngày in phiếu:</div>
+                  <div className="font-bold text-black mt-1">{new Date().toLocaleDateString('vi-VN')}</div>
+                </div>
+                <div>
+                  <div>Chữ ký người gửi:</div>
+                  <div className="mt-8 text-[9px] italic">(Shop Sinh Viên)</div>
+                </div>
+                <div>
+                  <div>Chữ ký người nhận:</div>
+                  <div className="mt-8 text-[9px] italic">(Ký & ghi rõ họ tên)</div>
+                </div>
+              </div>
             </div>
-          </main>
-        </div>
-      )}
+          );
+        };
+
+        const renderPackingSlip = (ord: any, idx: number) => {
+          const tCode = ord.trackingCode || ('SV' + String(ord.orderCode || ord.id).replace(/\D/g, '').slice(-8) + 'VN');
+          const carrier = ord.shippingCarrier || 'SPX Express';
+          const { receiverName, receiverPhone, receiverAddr, note } = getOrderReceiverInfo(ord);
+          const items = ord.items || [];
+          const totalQty = items.reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0);
+
+          return (
+            <div key={`packing-${ord.id || idx}`} className="slip-page-item bg-white border-2 border-black p-6 rounded-none shadow-md text-black font-sans w-full">
+              <div className="flex justify-between items-start border-b-2 border-black pb-3 mb-4">
+                <div>
+                  <div className="text-lg font-black tracking-wider uppercase">PHIẾU ĐÓNG GÓI (PACKING SLIP)</div>
+                  <div className="text-[11px] text-gray-700 font-medium">Shop Sinh Viên • Kiểm kê & đối soát trước khi niêm phong</div>
+                </div>
+                <div className="text-right space-y-1">
+                  <span className="inline-block border-2 border-black px-3 py-1 text-xs font-black uppercase rounded bg-gray-100">
+                    ĐỊNH DẠNG: {packingFormat.toUpperCase()}
+                  </span>
+                  <div className="text-[11px] font-mono font-bold text-gray-800">Đơn: #{ord.orderCode || ord.id}</div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-b border-black pb-3 mb-4 text-xs">
+                <div className="space-y-1">
+                  <div className="font-black uppercase text-[10px] text-gray-600">THÔNG TIN NGƯỜI NHẬN:</div>
+                  <div className="font-black text-sm">{receiverName}</div>
+                  <div className="font-bold">SĐT: {receiverPhone || '---'}</div>
+                  <div className="text-gray-800">{receiverAddr}</div>
+                </div>
+                <div className="space-y-1 sm:border-l sm:border-dashed sm:border-gray-400 sm:pl-4">
+                  <div className="font-black uppercase text-[10px] text-gray-600">THÔNG TIN VẬN CHUYỂN & ĐÓNG GÓI:</div>
+                  <div>Đơn vị vận chuyển: <strong>{carrier}</strong></div>
+                  <div>Mã vận đơn: <span className="font-mono font-bold">{tCode}</span></div>
+                  <div>Ngày đặt đơn: <strong>{ord.createdAt ? new Date(ord.createdAt).toLocaleString('vi-VN') : new Date().toLocaleDateString('vi-VN')}</strong></div>
+                </div>
+              </div>
+
+              {note && (
+                <div className="mb-4 p-3 border border-black bg-amber-50 text-xs">
+                  <strong>Ghi chú từ khách hàng:</strong> {note}
+                </div>
+              )}
+
+              <div className="border border-black mb-4">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-gray-100 border-b border-black text-[10px] font-black uppercase">
+                      <th className="p-2 border-r border-black w-10 text-center">STT</th>
+                      <th className="p-2 border-r border-black">Tên sản phẩm cần đóng gói</th>
+                      <th className="p-2 border-r border-black w-36">Phân loại</th>
+                      <th className="p-2 border-r border-black w-16 text-center">SL</th>
+                      <th className="p-2 w-24 text-center">Đã kiểm đủ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((it: any, itIdx: number) => (
+                      <tr key={itIdx} className="border-b border-gray-300 last:border-b-0">
+                        <td className="p-2 border-r border-black text-center font-bold">{itIdx + 1}</td>
+                        <td className="p-2 border-r border-black font-semibold">{it.product?.name || it.name || 'Sản phẩm'}</td>
+                        <td className="p-2 border-r border-black text-gray-600 text-[11px]">
+                          {it.selectedOptions ? Object.entries(it.selectedOptions).map(([k, v]) => `${k}: ${v}`).join(', ') : '---'}
+                        </td>
+                        <td className="p-2 border-r border-black text-center font-black">{it.quantity || 1}</td>
+                        <td className="p-2 text-center font-mono text-base">☐</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-gray-50 border-t border-black font-black text-xs">
+                      <td colSpan={3} className="p-2 border-r border-black text-right uppercase">Tổng số lượng sản phẩm trong kiện:</td>
+                      <td className="p-2 border-r border-black text-center">{totalQty}</td>
+                      <td className="p-2 text-center text-[10px]">Đủ kiện</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              <div className="grid grid-cols-3 gap-4 pt-2 border-t border-dashed border-gray-400 text-center text-[10px] text-gray-700">
+                <div>
+                  <div className="font-bold">Ngày đóng gói:</div>
+                  <div className="font-bold text-black mt-1">{new Date().toLocaleDateString('vi-VN')}</div>
+                </div>
+                <div>
+                  <div className="font-bold">Nhân viên đóng gói:</div>
+                  <div className="mt-8 text-[9px] italic">(Ký & ghi rõ họ tên)</div>
+                </div>
+                <div>
+                  <div className="font-bold">Kiểm tra đối soát:</div>
+                  <div className="mt-8 text-[9px] italic">(Ký xác nhận)</div>
+                </div>
+              </div>
+            </div>
+          );
+        };
+
+        const renderPickingSlip = (orderList: any[]) => {
+          const aggregatedItemsMap = new Map<string, {
+            name: string;
+            variant: string;
+            totalQty: number;
+            orderCodes: string[];
+          }>();
+          let grandTotalQty = 0;
+
+          orderList.forEach((ord) => {
+            const code = `#${ord.orderCode || ord.id}`;
+            (ord.items || []).forEach((it: any) => {
+              const name = it.product?.name || it.name || 'Sản phẩm';
+              const variant = it.selectedOptions
+                ? Object.entries(it.selectedOptions).map(([k, v]) => `${k}: ${v}`).join(', ')
+                : 'Tiêu chuẩn';
+              const qty = Number(it.quantity) || 1;
+              grandTotalQty += qty;
+              const key = `${name}__${variant}`;
+              const existing = aggregatedItemsMap.get(key);
+              if (existing) {
+                existing.totalQty += qty;
+                if (!existing.orderCodes.includes(code)) existing.orderCodes.push(code);
+              } else {
+                aggregatedItemsMap.set(key, { name, variant, totalQty: qty, orderCodes: [code] });
+              }
+            });
+          });
+
+          const aggregatedRows = Array.from(aggregatedItemsMap.values());
+
+          return (
+            <div key="picking-summary-slip" className="slip-page-item bg-white border-2 border-black p-6 rounded-none shadow-md text-black font-sans w-full space-y-5">
+              <div className="flex justify-between items-start border-b-2 border-black pb-3">
+                <div>
+                  <div className="text-lg font-black tracking-wider uppercase">PHIẾU XUẤT HÀNG (PICKING LIST)</div>
+                  <div className="text-[11px] text-gray-700 font-medium">Shop Sinh Viên • Danh sách tổng hợp xuất kho hàng loạt</div>
+                </div>
+                <div className="text-right text-xs space-y-0.5">
+                  <div className="font-black border-2 border-black px-3 py-1 rounded uppercase bg-gray-100">
+                    TỔNG ĐƠN XUẤT: {orderList.length} ĐƠN
+                  </div>
+                  <div className="text-[10px] text-gray-600 pt-1">Thời gian xuất: {new Date().toLocaleString('vi-VN')}</div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-black uppercase tracking-wider">
+                  1. Tổng hợp hàng hóa cần lấy từ kho ({aggregatedRows.length} mã phân loại • {grandTotalQty} sản phẩm)
+                </div>
+                <div className="border border-black">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-gray-100 border-b border-black text-[10px] font-black uppercase">
+                        <th className="p-2 border-r border-black w-10 text-center">STT</th>
+                        <th className="p-2 border-r border-black">Tên sản phẩm</th>
+                        <th className="p-2 border-r border-black w-36">Phân loại</th>
+                        <th className="p-2 border-r border-black w-40">Đơn hàng liên quan</th>
+                        <th className="p-2 border-r border-black w-20 text-center">Tổng SL</th>
+                        <th className="p-2 w-20 text-center">Đã lấy</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {aggregatedRows.map((row, rIdx) => (
+                        <tr key={rIdx} className="border-b border-gray-300 last:border-b-0">
+                          <td className="p-2 border-r border-black text-center font-bold">{rIdx + 1}</td>
+                          <td className="p-2 border-r border-black font-semibold">{row.name}</td>
+                          <td className="p-2 border-r border-black text-gray-700 text-[11px]">{row.variant}</td>
+                          <td className="p-2 border-r border-black font-mono text-[10px] text-gray-700">{row.orderCodes.join(', ')}</td>
+                          <td className="p-2 border-r border-black text-center font-black text-sm">{row.totalQty}</td>
+                          <td className="p-2 text-center font-mono text-base">☐</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-black uppercase tracking-wider">
+                  2. Chi tiết xuất kho theo từng đơn hàng
+                </div>
+                <div className="border border-black">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-gray-100 border-b border-black text-[10px] font-black uppercase">
+                        <th className="p-2 border-r border-black w-10 text-center">STT</th>
+                        <th className="p-2 border-r border-black w-32">Mã đơn / Vận đơn</th>
+                        <th className="p-2 border-r border-black w-40">Người nhận</th>
+                        <th className="p-2 border-r border-black">Sản phẩm xuất</th>
+                        <th className="p-2 w-20 text-center">Xác nhận</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {orderList.map((ord, oIdx) => {
+                        const tCode = ord.trackingCode || ('SV' + String(ord.orderCode || ord.id).replace(/\D/g, '').slice(-8) + 'VN');
+                        const { receiverName, receiverPhone } = getOrderReceiverInfo(ord);
+                        return (
+                          <tr key={ord.id || oIdx} className="border-b border-gray-300 last:border-b-0 align-top">
+                            <td className="p-2 border-r border-black text-center font-bold">{oIdx + 1}</td>
+                            <td className="p-2 border-r border-black">
+                              <div className="font-mono font-black">#{ord.orderCode || ord.id}</div>
+                              <div className="font-mono text-[10px] text-gray-600">{tCode}</div>
+                            </td>
+                            <td className="p-2 border-r border-black">
+                              <div className="font-bold">{receiverName}</div>
+                              <div className="text-[10px] text-gray-600">{receiverPhone || '---'}</div>
+                            </td>
+                            <td className="p-2 border-r border-black space-y-1">
+                              {(ord.items || []).map((it: any, itIdx: number) => (
+                                <div key={itIdx} className="text-[11px]">
+                                  • <strong>{it.product?.name || it.name || 'Sản phẩm'}</strong>{' '}
+                                  {it.selectedOptions ? `(${Object.values(it.selectedOptions).join(', ')})` : ''} — <strong>x{it.quantity || 1}</strong>
+                                </div>
+                              ))}
+                            </td>
+                            <td className="p-2 text-center font-mono text-base">☐</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-4 pt-3 border-t border-dashed border-gray-400 text-center text-[10px] text-gray-700">
+                <div>
+                  <div className="font-bold">Ngày xuất kho:</div>
+                  <div className="font-bold text-black mt-1">{new Date().toLocaleDateString('vi-VN')}</div>
+                </div>
+                <div>
+                  <div className="font-bold">Thủ kho / Người xuất hàng:</div>
+                  <div className="mt-8 text-[9px] italic">(Ký & ghi rõ họ tên)</div>
+                </div>
+                <div>
+                  <div className="font-bold">Người nhận bàn giao đóng gói:</div>
+                  <div className="mt-8 text-[9px] italic">(Ký & ghi rõ họ tên)</div>
+                </div>
+              </div>
+            </div>
+          );
+        };
+
+        return (
+          <div className="fixed inset-0 z-[200] bg-[#f3f4f6] flex flex-col overflow-y-auto animate-fade-in">
+            {/* Printable Styles */}
+            <style>{`
+              @media print {
+                body * { visibility: hidden !important; }
+                #printable-slip-area, #printable-slip-area * { visibility: visible !important; }
+                #printable-slip-area {
+                  position: absolute !important;
+                  left: 0 !important;
+                  top: 0 !important;
+                  width: 100% !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
+                  background: white !important;
+                }
+                .no-print { display: none !important; }
+                .slip-page-item {
+                  page-break-after: always !important;
+                  break-after: page !important;
+                  border: 2px solid #000 !important;
+                  margin-bottom: 20px !important;
+                }
+              }
+            `}</style>
+
+            {/* Top Sticky Header (No Print) */}
+            <header className="no-print sticky top-0 z-50 bg-white border-b border-gray-200 px-6 py-4 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#ee4d2d] text-white flex items-center justify-center font-black">
+                  <Printer className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-black text-gray-900 uppercase tracking-tight">
+                    Shop Sinh Viên - Trung Tâm In {activeSlipLabel}
+                  </h2>
+                  <p className="text-xs text-gray-500 font-bold">
+                    Loại phiếu: {activeSlipLabel} • {previewOrders.length} đơn hàng • Nhấn "In Ngay" để in hoặc lưu PDF
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowInPagePrintPreview(false)}
+                  className="px-5 py-2.5 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all"
+                >
+                  <X className="w-4 h-4" />
+                  <span>Quay lại Quản lý</span>
+                </button>
+
+                {slipOptions.packing && packingFormat === 'excel' && (
+                  <button
+                    type="button"
+                    onClick={handleExportPackingExcel}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-2 shadow-md cursor-pointer transition-all"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>Tải Excel (.csv)</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.print();
+                  }}
+                  className="px-6 py-2.5 rounded-xl bg-[#ee4d2d] hover:bg-[#d73211] text-white font-black text-xs flex items-center gap-2 shadow-lg shadow-orange-200 cursor-pointer transition-all animate-pulse"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>In Ngay ({previewOrders.length} Đơn)</span>
+                </button>
+              </div>
+            </header>
+
+            {/* Slips Content */}
+            <main className="flex-grow p-4 sm:p-8 flex flex-col items-center">
+              <div id="printable-slip-area" className="w-full max-w-3xl space-y-8">
+                {slipOptions.waybill_and_packing
+                  ? previewOrders.flatMap((ord, idx) => [
+                      renderWaybillSlip(ord, idx),
+                      renderPackingSlip(ord, idx)
+                    ])
+                  : slipOptions.picking
+                  ? renderPickingSlip(previewOrders)
+                  : slipOptions.packing
+                  ? previewOrders.map((ord, idx) => renderPackingSlip(ord, idx))
+                  : previewOrders.map((ord, idx) => renderWaybillSlip(ord, idx))}
+              </div>
+            </main>
+          </div>
+        );
+      })()}
     </div>
   );
 };
