@@ -1,10 +1,13 @@
 import { useState } from "react";
-import { ArrowLeft, CheckCircle2, Clock, Copy, RefreshCw, ShieldAlert } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, Download, ExternalLink, ShieldAlert } from "lucide-react";
 import {
   buildFallbackQrUrl,
   buildOrderPaymentQrUrl,
+  downloadQrImageToDevice,
+  getMobilePaymentAppConfig,
   getOrderPaymentStatusInfo,
   getPaymentMethodLabel,
+  isMobileDevice,
   resolveBankConfig
 } from "../../utils/payment";
 import { cleanImageUrl } from "../../utils/helpers";
@@ -13,23 +16,20 @@ interface BankTransferPaymentViewProps {
   order: any;
   settings: any;
   onBackToOrder: () => void;
-  onCheckPaymentStatus: (order: any) => Promise<void>;
-  isCheckingStatus?: boolean;
   isCheckoutMode?: boolean;
-  showAlert: (message: string, type?: "success" | "error" | "info" | "warning") => void;
+  showAlert?: (message: string, type?: "success" | "error" | "info" | "warning") => void;
 }
 
 export function BankTransferPaymentView({
   order,
   settings,
   onBackToOrder,
-  onCheckPaymentStatus,
-  isCheckingStatus = false,
   isCheckoutMode = false,
   showAlert
 }: BankTransferPaymentViewProps) {
   const [qrImgFailed, setQrImgFailed] = useState(false);
-  const [hasCheckedStatus, setHasCheckedStatus] = useState(false);
+  const [isSavingQr, setIsSavingQr] = useState(false);
+  const [qrSaved, setQrSaved] = useState(false);
 
   const isPendingPreOrder = Boolean(order?.isPendingPayment || (order?.paymentStatus === 'unpaid' && !order?.orderCreated));
   const rawMethod = (order?.paymentMethod || order?.customer?.paymentMethod || 'bank').toLowerCase();
@@ -39,6 +39,8 @@ export function BankTransferPaymentView({
   const amount = Math.max(0, Number(order?.total) || 0);
   const paymentStatusInfo = getOrderPaymentStatusInfo(order);
   const bankConfig = resolveBankConfig(settings, order?.bankSnapshot, !paymentStatusInfo.isPaid);
+  const isMobile = isMobileDevice();
+  const mobileAppConfig = isMobile ? getMobilePaymentAppConfig(rawMethod) : null;
 
   const primaryQrUrl = buildOrderPaymentQrUrl({
     config: bankConfig,
@@ -57,67 +59,42 @@ export function BankTransferPaymentView({
         transferContent
       });
 
-  const handleCopy = (_label: string, value: string) => {
-    if (!value) return;
-    navigator.clipboard.writeText(value);
+  const activeQrUrl = qrImgFailed ? fallbackQrUrl : primaryQrUrl;
+
+  const handleSaveQr = async () => {
+    if (isSavingQr || !activeQrUrl) return;
+    setIsSavingQr(true);
+    try {
+      const ok = await downloadQrImageToDevice(activeQrUrl, `QR-${orderCode || "thanh-toan"}`);
+      if (ok) {
+        setQrSaved(true);
+        window.setTimeout(() => setQrSaved(false), 2500);
+      } else {
+        showAlert?.("Không thể tải mã QR lúc này. Vui lòng thử lại!", "error");
+      }
+    } finally {
+      setIsSavingQr(false);
+    }
   };
 
   return (
     <div className="space-y-5 max-w-xl mx-auto py-1">
-      {/* Status Banner */}
-      {(() => {
-        const showQuietCheckoutGuide = isCheckoutMode && !hasCheckedStatus && !paymentStatusInfo.isPaid;
-        return (
-          <div
-            className={`p-4 rounded-2xl border-2 flex items-start gap-3 ${
-              paymentStatusInfo.isPaid
-                ? "bg-emerald-50 border-emerald-200 text-emerald-900"
-                : showQuietCheckoutGuide
-                ? "bg-sky-50 border-sky-200 text-sky-950"
-                : "bg-amber-50 border-amber-200 text-amber-950"
-            }`}
-          >
-            {paymentStatusInfo.isPaid ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-            ) : (
-              <Clock className={`w-5 h-5 shrink-0 mt-0.5 ${showQuietCheckoutGuide ? "text-sky-600" : "text-amber-600"}`} />
-            )}
-            <div className="space-y-1 text-left">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-black uppercase tracking-wider">
-                  {showQuietCheckoutGuide ? "Hướng dẫn thanh toán:" : "Trạng thái thanh toán:"}
-                </span>
-                <span
-                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase ${
-                    paymentStatusInfo.isPaid
-                      ? "bg-emerald-600 text-white"
-                      : showQuietCheckoutGuide
-                      ? "bg-sky-600 text-white"
-                      : "bg-amber-500 text-white"
-                  }`}
-                >
-                  {paymentStatusInfo.isPaid
-                    ? paymentStatusInfo.label
-                    : showQuietCheckoutGuide
-                    ? "Chờ quét mã QR"
-                    : isPendingPreOrder
-                    ? "Chưa thanh toán • Chưa tạo đơn hàng"
-                    : paymentStatusInfo.label}
-                </span>
-              </div>
-              <p className="text-xs leading-relaxed font-medium">
-                {paymentStatusInfo.isPaid
-                  ? "Giao dịch đã được xác nhận thành công và đơn hàng đã tự động duyệt sang trạng thái Chờ lấy hàng. Shop sẽ sớm chuẩn bị và giao hàng cho bạn!"
-                  : showQuietCheckoutGuide
-                  ? "Vui lòng quét mã QR và chuyển khoản đúng số tiền cùng nội dung chuyển khoản bên dưới. Sau khi chuyển xong, bấm «Kiểm tra trạng thái thanh toán». Nếu muốn đổi thông tin đặt hàng hoặc phương thức khác, bấm «Quay lại»."
-                  : isPendingPreOrder
-                  ? "Hệ thống chưa ghi nhận tiền chuyển khoản nên giao dịch này chưa tính là đã thanh toán và chưa tạo thành đơn hàng. Sau khi chuyển khoản đúng số tiền và nội dung, vui lòng bấm \"Kiểm tra trạng thái thanh toán\" hoặc chờ quản trị viên xác nhận."
-                  : "Đơn hàng hiện đang ở trạng thái Chờ thanh toán. Hệ thống không tự động xác nhận khi bạn mở mã QR — sau khi chuyển khoản đúng số tiền và nội dung, vui lòng bấm \"Kiểm tra trạng thái thanh toán\" hoặc chờ quản trị viên xác nhận thủ công."}
-              </p>
+      {paymentStatusInfo.isPaid && (
+        <div className="p-4 rounded-2xl border-2 bg-emerald-50 border-emerald-200 text-emerald-900 flex items-start gap-3">
+          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+          <div className="space-y-1 text-left">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-black uppercase tracking-wider">Trạng thái thanh toán:</span>
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase bg-emerald-600 text-white">
+                {paymentStatusInfo.label}
+              </span>
             </div>
+            <p className="text-xs leading-relaxed font-medium">
+              Giao dịch đã được xác nhận thành công và đơn hàng đã tự động duyệt sang trạng thái Chờ lấy hàng. Bạn có thể nhấn dấu X ở góc trên để đóng thông báo này.
+            </p>
           </div>
-        );
-      })()}
+        </div>
+      )}
 
       {/* Main QR & Bank Info Card */}
       <div className="bg-primary-light/10 p-5 sm:p-7 rounded-[2.25rem] border-2 border-primary-light/30 shadow-sm text-center space-y-5">
@@ -132,23 +109,26 @@ export function BankTransferPaymentView({
 
         <div className="bg-white p-4 sm:p-5 rounded-3xl shadow-xl inline-block border border-gray-100">
           <img
-            src={qrImgFailed ? fallbackQrUrl : primaryQrUrl}
+            src={activeQrUrl}
             alt={`Mã QR thanh toán đơn hàng ${orderCode}`}
             className="w-56 h-56 mx-auto object-contain rounded-xl"
             onError={() => {
               if (!qrImgFailed) setQrImgFailed(true);
             }}
           />
-          <p className="text-[11px] font-bold text-gray-400 mt-2">
-            {rawMethod === 'zalopay'
-              ? 'Mở ứng dụng Ví ZaloPay (hoặc Zalo) trên điện thoại để quét mã VietQR'
-              : rawMethod === 'momo'
-              ? 'Mở ứng dụng Ví MoMo trên điện thoại để quét mã VietQR'
-              : rawMethod === 'vnpay'
-              ? 'Mở ứng dụng Ngân hàng / Ví VNPAY hỗ trợ VNPAY-QR để quét mã'
-              : 'Mở app Ngân hàng bất kỳ để quét mã VietQR'}
-          </p>
         </div>
+
+        {mobileAppConfig && !paymentStatusInfo.isPaid && (
+          <div>
+            <a
+              href={mobileAppConfig.deepLink}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-primary-dark hover:bg-black text-white font-black text-xs sm:text-sm shadow-md transition-all"
+            >
+              <ExternalLink className="w-4 h-4" />
+              <span>Mở ứng dụng {mobileAppConfig.appName} để thanh toán</span>
+            </a>
+          </div>
+        )}
 
         {!bankConfig.bankAccountNumber && (
           <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-bold flex items-center justify-center gap-2">
@@ -174,21 +154,9 @@ export function BankTransferPaymentView({
 
           <div className="flex items-center justify-between gap-3">
             <span className="font-bold text-gray-500">Số tài khoản:</span>
-            <div className="flex items-center gap-2">
-              <span className="font-mono font-black text-primary-dark text-sm sm:text-base">
-                {bankConfig.bankAccountNumber || "—"}
-              </span>
-              {bankConfig.bankAccountNumber && (
-                <button
-                  type="button"
-                  onClick={() => handleCopy("số tài khoản", bankConfig.bankAccountNumber)}
-                  className="p-1.5 rounded-lg bg-gray-100 hover:bg-primary-light/20 text-gray-600 hover:text-primary-dark transition-colors cursor-pointer"
-                  title="Sao chép số tài khoản"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+            <span className="font-mono font-black text-primary-dark text-sm sm:text-base text-right">
+              {bankConfig.bankAccountNumber || "—"}
+            </span>
           </div>
 
           <div className="flex items-center justify-between gap-3">
@@ -200,36 +168,16 @@ export function BankTransferPaymentView({
 
           <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-gray-100">
             <span className="font-bold text-gray-500">Số tiền:</span>
-            <div className="flex items-center gap-2">
-              <span className="text-red-600 font-black text-base sm:text-lg">
-                {amount.toLocaleString("vi-VN")}đ
-              </span>
-              <button
-                type="button"
-                onClick={() => handleCopy("số tiền", String(amount))}
-                className="p-1.5 rounded-lg bg-gray-100 hover:bg-primary-light/20 text-gray-600 hover:text-primary-dark transition-colors cursor-pointer"
-                title="Sao chép số tiền"
-              >
-                <Copy className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <span className="text-red-600 font-black text-base sm:text-lg text-right">
+              {amount.toLocaleString("vi-VN")}đ
+            </span>
           </div>
 
           <div className="flex items-center justify-between gap-3">
             <span className="font-bold text-gray-500">Nội dung chuyển khoản:</span>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-1 rounded-lg bg-pink-50 border border-pink-200 font-mono font-black text-primary-dark">
-                {transferContent}
-              </span>
-              <button
-                type="button"
-                onClick={() => handleCopy("nội dung chuyển khoản", transferContent)}
-                className="p-1.5 rounded-lg bg-gray-100 hover:bg-primary-light/20 text-gray-600 hover:text-primary-dark transition-colors cursor-pointer"
-                title="Sao chép nội dung chuyển khoản"
-              >
-                <Copy className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <span className="px-2.5 py-1 rounded-lg bg-pink-50 border border-pink-200 font-mono font-black text-primary-dark text-right">
+              {transferContent}
+            </span>
           </div>
         </div>
       </div>
@@ -242,29 +190,32 @@ export function BankTransferPaymentView({
           className="flex-1 py-3.5 px-4 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>{isCheckoutMode ? "Quay lại chỉnh sửa" : "Quay lại đơn hàng"}</span>
+          <span>
+            {paymentStatusInfo.isPaid
+              ? "Xem chi tiết đơn hàng"
+              : isCheckoutMode
+              ? "Quay lại chỉnh sửa"
+              : "Quay lại đơn hàng"}
+          </span>
         </button>
 
         <button
           type="button"
-          onClick={async () => {
-            setHasCheckedStatus(true);
-            await onCheckPaymentStatus(order);
-          }}
-          disabled={isCheckingStatus}
+          onClick={handleSaveQr}
+          disabled={isSavingQr}
           className={`flex-1 py-3.5 px-4 rounded-2xl font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-2 shadow-lg cursor-pointer disabled:opacity-60 ${
-            paymentStatusInfo.isPaid
+            qrSaved
               ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-200"
               : "btn-primary shadow-primary/20"
           }`}
         >
-          <RefreshCw className={`w-4 h-4 ${isCheckingStatus ? "animate-spin" : ""}`} />
+          {qrSaved ? <Check className="w-4 h-4" /> : <Download className="w-4 h-4" />}
           <span>
-            {isCheckingStatus
-              ? "Đang kiểm tra..."
-              : paymentStatusInfo.isPaid
-              ? "Đã thanh toán (Kiểm tra lại)"
-              : "Kiểm tra trạng thái thanh toán"}
+            {isSavingQr
+              ? "Đang lưu mã QR..."
+              : qrSaved
+              ? "Đã lưu mã QR"
+              : "Lưu mã QR"}
           </span>
         </button>
       </div>

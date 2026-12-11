@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Check, CheckCircle2, Clock, Copy, Landmark, RefreshCw, ArrowLeft, AlertCircle } from "lucide-react";
+import { Check, CheckCircle2, Clock, Download, Landmark, ArrowLeft, AlertCircle } from "lucide-react";
 import { getBankTransferQrConfig, getOrderPaymentStatusInfo } from "../utils/paymentQr";
+import { downloadQrImageToDevice } from "../utils/payment";
 
 interface BankTransferPaymentCardProps {
   order: any;
@@ -16,8 +17,6 @@ interface BankTransferPaymentCardProps {
 export function BankTransferPaymentCard({
   order,
   settings,
-  onCheckPaymentStatus,
-  isCheckingPayment = false,
   paymentCheckFeedback = null,
   onReturnToOrder,
   showAlert,
@@ -34,14 +33,27 @@ export function BankTransferPaymentCard({
   const paymentInfo = getOrderPaymentStatusInfo(order);
 
   const [failedPrimaryUrl, setFailedPrimaryUrl] = useState<string | null>(null);
+  const [isSavingQr, setIsSavingQr] = useState(false);
+  const [qrSaved, setQrSaved] = useState(false);
   const imgSrc =
     failedPrimaryUrl === qrConfig.qrUrl && qrConfig.fallbackQrUrl
       ? qrConfig.fallbackQrUrl
       : qrConfig.qrUrl;
 
-  const copyValue = (text: string, _label: string) => {
-    if (!text) return;
-    navigator.clipboard?.writeText(text);
+  const handleSaveQr = async () => {
+    if (isSavingQr || !imgSrc) return;
+    setIsSavingQr(true);
+    try {
+      const ok = await downloadQrImageToDevice(imgSrc, `QR-${orderCode || "thanh-toan"}`);
+      if (ok) {
+        setQrSaved(true);
+        window.setTimeout(() => setQrSaved(false), 2500);
+      } else {
+        showAlert?.("Không thể tải mã QR lúc này. Vui lòng thử lại!", "error");
+      }
+    } finally {
+      setIsSavingQr(false);
+    }
   };
 
   return (
@@ -69,15 +81,10 @@ export function BankTransferPaymentCard({
 
         {/* Heading & status notice */}
         {!paymentInfo.isPaid ? (
-          <div className="text-center space-y-1.5">
+          <div className="text-center">
             <h4 className="text-lg sm:text-xl font-black text-gray-900">
               Quét mã QR để thanh toán đơn hàng
             </h4>
-            <p className="text-xs text-gray-600 font-medium leading-relaxed">
-              Số tiền và nội dung chuyển khoản đã được tự động điền theo đơn hàng{" "}
-              <span className="font-mono font-black text-primary-dark">{orderCode}</span>. Đơn hàng sẽ ở trạng thái{" "}
-              <strong className="text-amber-700">Chờ thanh toán</strong> cho đến khi giao dịch được xác minh.
-            </p>
           </div>
         ) : (
           <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-center space-y-1">
@@ -135,21 +142,9 @@ export function BankTransferPaymentCard({
 
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-100">
               <span className="text-gray-500 font-bold">Số tài khoản:</span>
-              <div className="flex items-center gap-1.5">
-                <span className="font-mono font-black text-primary-dark text-sm sm:text-base">
-                  {qrConfig.accountNumber || "Chưa cấu hình"}
-                </span>
-                {qrConfig.accountNumber && (
-                  <button
-                    type="button"
-                    onClick={() => copyValue(qrConfig.accountNumber, "số tài khoản")}
-                    className="p-1.5 rounded-lg bg-gray-100 hover:bg-primary-light/30 text-gray-600 hover:text-primary-dark transition-colors cursor-pointer"
-                    title="Sao chép số tài khoản"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+              <span className="font-mono font-black text-primary-dark text-sm sm:text-base text-right">
+                {qrConfig.accountNumber || "Chưa cấu hình"}
+              </span>
             </div>
 
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-100">
@@ -161,39 +156,19 @@ export function BankTransferPaymentCard({
 
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-100">
               <span className="text-gray-500 font-bold">Số tiền:</span>
-              <div className="flex items-center gap-1.5">
-                <span data-testid="bank-payment-amount" className="font-black text-red-500 text-base sm:text-lg">
-                  {qrConfig.amount.toLocaleString("vi-VN")}đ
-                </span>
-                <button
-                  type="button"
-                  onClick={() => copyValue(String(qrConfig.amount), "số tiền")}
-                  className="p-1.5 rounded-lg bg-gray-100 hover:bg-primary-light/30 text-gray-600 hover:text-primary-dark transition-colors cursor-pointer"
-                  title="Sao chép số tiền"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              <span data-testid="bank-payment-amount" className="font-black text-red-500 text-base sm:text-lg text-right">
+                {qrConfig.amount.toLocaleString("vi-VN")}đ
+              </span>
             </div>
 
             <div className="flex items-center justify-between gap-2">
               <span className="text-gray-500 font-bold shrink-0">Nội dung CK:</span>
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span
-                  data-testid="bank-payment-content"
-                  className="font-mono font-black text-primary-dark bg-primary-light/15 px-2.5 py-1 rounded-lg truncate"
-                >
-                  {qrConfig.transferContent}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => copyValue(qrConfig.transferContent, "nội dung chuyển khoản")}
-                  className="p-1.5 rounded-lg bg-gray-100 hover:bg-primary-light/30 text-gray-600 hover:text-primary-dark transition-colors cursor-pointer shrink-0"
-                  title="Sao chép nội dung chuyển khoản"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              <span
+                data-testid="bank-payment-content"
+                className="font-mono font-black text-primary-dark bg-primary-light/15 px-2.5 py-1 rounded-lg truncate"
+              >
+                {qrConfig.transferContent}
+              </span>
             </div>
           </div>
         </div>
@@ -228,35 +203,35 @@ export function BankTransferPaymentCard({
       </div>
 
       {/* Action Buttons */}
-      {(onReturnToOrder || onCheckPaymentStatus) && (
-        <div className="flex flex-col sm:flex-row gap-3">
-          {onReturnToOrder && (
-            <button
-              type="button"
-              data-testid="back-to-order-btn"
-              onClick={onReturnToOrder}
-              className="flex-1 py-3.5 px-5 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Quay lại đơn hàng</span>
-            </button>
-          )}
-          {onCheckPaymentStatus && order?.id && (
-            <button
-              type="button"
-              data-testid="check-payment-status-btn"
-              onClick={() => onCheckPaymentStatus(String(order.id))}
-              disabled={isCheckingPayment}
-              className="flex-1 btn-primary py-3.5 px-5 text-xs sm:text-sm font-black shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
-            >
-              <RefreshCw className={`w-4 h-4 ${isCheckingPayment ? "animate-spin" : ""}`} />
-              <span>
-                {isCheckingPayment ? "Đang kiểm tra..." : "Kiểm tra trạng thái thanh toán"}
-              </span>
-            </button>
-          )}
-        </div>
-      )}
+      <div className="flex flex-col sm:flex-row gap-3">
+        {onReturnToOrder && (
+          <button
+            type="button"
+            data-testid="back-to-order-btn"
+            onClick={onReturnToOrder}
+            className="flex-1 py-3.5 px-5 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Quay lại đơn hàng</span>
+          </button>
+        )}
+        <button
+          type="button"
+          data-testid="save-qr-btn"
+          onClick={handleSaveQr}
+          disabled={isSavingQr}
+          className={`flex-1 py-3.5 px-5 text-xs sm:text-sm font-black shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer rounded-2xl transition-all ${
+            qrSaved
+              ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+              : "btn-primary"
+          }`}
+        >
+          {qrSaved ? <Check className="w-4 h-4" /> : <Download className="w-4 h-4" />}
+          <span>
+            {isSavingQr ? "Đang lưu..." : qrSaved ? "Đã lưu mã QR" : "Lưu mã QR"}
+          </span>
+        </button>
+      </div>
     </div>
   );
 }

@@ -71,7 +71,8 @@ import {
   resolveBankConfig,
   getOrderPaymentStatusInfo,
   isOnlinePaymentMethod,
-  getPaymentMethodLabel
+  getPaymentMethodLabel,
+  triggerMobilePaymentAppRedirect
 } from "./utils/payment";
 
 const ShopeeProductList = lazy(() => import("./components/seller/ShopeeProductList").then(m => ({ default: m.ShopeeProductList })));
@@ -6773,6 +6774,7 @@ export default function App() {
       setShowQR(false);
       setOrderStatus('idle');
       setActiveBankPaymentOrder({ id: pendingRef.id, ...cleanPendingData, isPendingPayment: true });
+      triggerMobilePaymentAppRedirect(effectivePaymentMethod);
     } catch (error) {
       console.error("Pending payment creation error:", error);
       setOrderStatus('idle');
@@ -6970,10 +6972,6 @@ export default function App() {
 
       setOrderStatus('success');
       showAlert(`Đặt hàng thành công! Mã đơn: ${orderCode} 🌸`, "success");
-      setTimeout(() => {
-        setShowCheckout(false);
-        setOrderStatus('idle');
-      }, 3500);
     } catch (error) {
       console.error("Checkout execution error:", error);
       setOrderStatus('idle');
@@ -16318,8 +16316,6 @@ export default function App() {
             }}
             activeBankPaymentOrder={activeBankPaymentOrder}
             onBackToOrderFromPayment={handleBackToOrderFromPayment}
-            onCheckPaymentStatus={handleCheckPaymentStatus}
-            isCheckingPaymentStatus={isCheckingPaymentStatus}
             coinSettings={coinSettings}
           />
         )}
@@ -16792,6 +16788,14 @@ export default function App() {
               exit={{ scale: 0.9, opacity: 0 }}
               className="relative bg-white rounded-[2rem] shadow-2xl p-8 max-w-sm w-full text-center"
             >
+              <button
+                type="button"
+                onClick={() => setCustomAlert(null)}
+                aria-label="Đóng thông báo"
+                className="absolute top-4 right-4 p-2 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 hover:text-gray-800 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
               <div className={`w-16 h-16 rounded-full mx-auto mb-6 flex items-center justify-center ${
                 customAlert.type === 'success' ? 'bg-green-100 text-green-500' : 
                 customAlert.type === 'error' ? 'bg-red-100 text-red-500' : 
@@ -16804,7 +16808,7 @@ export default function App() {
               <p className="text-gray-900 font-black text-lg mb-8">{customAlert.message}</p>
               <button
                 onClick={() => setCustomAlert(null)}
-                className="w-full py-4 bg-gray-900 text-white rounded-2xl font-black uppercase tracking-widest hover:bg-gray-800 transition-all"
+                className="w-full py-4 bg-gray-900 text-white rounded-2xl font-black uppercase tracking-widest hover:bg-gray-800 transition-all cursor-pointer"
               >
                 Đóng
               </button>
@@ -17035,8 +17039,6 @@ export default function App() {
                   order={standaloneBankPaymentOrder}
                   settings={settings}
                   onBackToOrder={() => handleBackToOrderFromPayment(standaloneBankPaymentOrder)}
-                  onCheckPaymentStatus={handleCheckPaymentStatus}
-                  isCheckingStatus={isCheckingPaymentStatus}
                   showAlert={showAlert}
                 />
               </div>

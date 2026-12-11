@@ -134,6 +134,47 @@ export function isOnlinePaymentMethod(method?: string): boolean {
   return ["bank", "bank_transfer", "vnpay", "momo", "zalopay"].includes((method || "").toLowerCase());
 }
 
+export function isMobileDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  const isMobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+  const isIpadOs = navigator.platform === "MacIntel" && (navigator.maxTouchPoints || 0) > 1;
+  return isMobileUa || isIpadOs;
+}
+
+export interface MobilePaymentAppConfig {
+  method: "momo" | "zalopay" | "vnpay";
+  appName: string;
+  deepLink: string;
+}
+
+export function getMobilePaymentAppConfig(method?: string): MobilePaymentAppConfig | null {
+  const m = (method || "").toLowerCase();
+  if (m === "momo") {
+    return { method: "momo", appName: "Ví MoMo", deepLink: "momo://app" };
+  }
+  if (m === "zalopay") {
+    return { method: "zalopay", appName: "Ví ZaloPay", deepLink: "zalopay://app" };
+  }
+  if (m === "vnpay") {
+    return { method: "vnpay", appName: "Ứng dụng VNPAY", deepLink: "vnpayqr://app" };
+  }
+  // Riêng phương thức chuyển khoản QR ('bank' / 'bank_transfer') chỉ tạo mã QR để khách hàng tự quét
+  return null;
+}
+
+export function triggerMobilePaymentAppRedirect(method?: string): MobilePaymentAppConfig | null {
+  if (!isMobileDevice()) return null;
+  const appConfig = getMobilePaymentAppConfig(method);
+  if (!appConfig || typeof window === "undefined") return null;
+  try {
+    window.location.href = appConfig.deepLink;
+  } catch {
+    /* ignore custom scheme navigation error in restricted webviews */
+  }
+  return appConfig;
+}
+
 export function getPaymentMethodLabel(method?: string): string {
   const m = (method || "cod").toLowerCase();
   switch (m) {
@@ -170,3 +211,88 @@ export function getOrderPaymentStatusInfo(order: any): {
   }
   return { status: "cod", label: "Thanh toán khi nhận hàng (COD)", isPaid: false };
 }
+
+function triggerFileDownload(href: string, filename: string): void {
+  if (typeof document === "undefined") return;
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = filename;
+  link.rel = "noopener noreferrer";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+async function convertImageBlobToPng(blob: Blob): Promise<Blob | null> {
+  if (typeof document === "undefined" || typeof Image === "undefined") return null;
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Image load failed"));
+      el.src = objectUrl;
+    });
+    const width = Math.max(600, img.naturalWidth || 600);
+    const height = Math.max(600, img.naturalHeight || 600);
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+    return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function downloadQrImageToDevice(qrUrl: string, baseFileName = "ma-qr-thanh-toan"): Promise<boolean> {
+  if (!qrUrl || typeof document === "undefined") return false;
+  const safeBase = baseFileName.replace(/[^a-zA-Z0-9_-]/g, "-") || "ma-qr-thanh-toan";
+  const pngFileName = `${safeBase}.png`;
+
+  if (qrUrl.startsWith("data:")) {
+    if (qrUrl.startsWith("data:image/svg")) {
+      try {
+        const res = await fetch(qrUrl);
+        const svgBlob = await res.blob();
+        const pngBlob = await convertImageBlobToPng(svgBlob);
+        if (pngBlob) {
+          const url = URL.createObjectURL(pngBlob);
+          triggerFileDownload(url, pngFileName);
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+          return true;
+        }
+      } catch {
+        /* fallback below */
+      }
+    }
+    triggerFileDownload(qrUrl, pngFileName);
+    return true;
+  }
+
+  try {
+    const res = await fetch(qrUrl, { mode: "cors" });
+    if (res.ok) {
+      const rawBlob = await res.blob();
+      const pngBlob = await convertImageBlobToPng(rawBlob);
+      const finalBlob = pngBlob || rawBlob;
+      const ext = pngBlob ? "png" : (rawBlob.type.includes("svg") ? "svg" : "png");
+      const objectUrl = URL.createObjectURL(finalBlob);
+      triggerFileDownload(objectUrl, `${safeBase}.${ext}`);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      return true;
+    }
+  } catch {
+    /* fallback below for non-CORS custom QR URLs */
+  }
+
+  triggerFileDownload(qrUrl, pngFileName);
+  return true;
+}
+

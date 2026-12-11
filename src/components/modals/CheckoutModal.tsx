@@ -10,6 +10,7 @@ import {
   buildFallbackQrUrl,
   buildOrderPaymentQrUrl,
   getPaymentMethodLabel,
+  isMobileDevice,
   resolveBankConfig
 } from "../../utils/payment";
 import { BankTransferPaymentView } from "./BankTransferPaymentView";
@@ -56,8 +57,6 @@ interface CheckoutModalProps {
   onOpenVoucherModal: (tab?: 'all' | 'product' | 'shipping') => void;
   activeBankPaymentOrder?: any | null;
   onBackToOrderFromPayment?: (order: any) => void;
-  onCheckPaymentStatus?: (order: any) => Promise<void>;
-  isCheckingPaymentStatus?: boolean;
   coinSettings?: CoinSettings;
   userVoucherUsageMap?: Record<string, number>;
 }
@@ -96,8 +95,6 @@ export function CheckoutModal({
   onOpenVoucherModal,
   activeBankPaymentOrder = null,
   onBackToOrderFromPayment,
-  onCheckPaymentStatus,
-  isCheckingPaymentStatus = false,
   coinSettings = DEFAULT_COIN_SETTINGS,
   userVoucherUsageMap
 }: CheckoutModalProps) {
@@ -177,10 +174,6 @@ export function CheckoutModal({
               order={activeBankPaymentOrder}
               settings={settings}
               onBackToOrder={() => onBackToOrderFromPayment?.(activeBankPaymentOrder)}
-              onCheckPaymentStatus={async (ord) => {
-                if (onCheckPaymentStatus) await onCheckPaymentStatus(ord);
-              }}
-              isCheckingStatus={isCheckingPaymentStatus}
               isCheckoutMode={true}
               showAlert={showAlert}
             />
@@ -263,18 +256,9 @@ export function CheckoutModal({
                    customerInfo.paymentMethod === 'zalopay' ? '📲 Thanh toán bằng Ví ZaloPay' :
                    '🏦 Chuyển khoản Ngân hàng (VietQR)'}
                 </div>
-                <h4 className="text-xl sm:text-2xl font-black text-gray-900 mb-2">
+                <h4 className="text-xl sm:text-2xl font-black text-gray-900 mb-4">
                   Quét mã QR bằng {customerMethodLabel}
                 </h4>
-                <p className="text-xs text-gray-600 font-medium mb-5">
-                  {customerInfo.paymentMethod === 'zalopay'
-                    ? 'Mở ứng dụng Ví ZaloPay (hoặc Zalo) trên điện thoại của bạn để quét mã VietQR và chuyển khoản đến tài khoản nhận tiền của shop bên dưới.'
-                    : customerInfo.paymentMethod === 'momo'
-                    ? 'Mở ứng dụng Ví MoMo trên điện thoại của bạn để quét mã VietQR và chuyển khoản đến tài khoản nhận tiền của shop bên dưới.'
-                    : customerInfo.paymentMethod === 'vnpay'
-                    ? 'Mở ứng dụng Ngân hàng hoặc Ví VNPAY hỗ trợ VNPAY-QR của bạn để quét mã thanh toán đến tài khoản nhận tiền của shop bên dưới.'
-                    : 'Mở ứng dụng Ngân hàng bất kỳ của bạn để quét mã VietQR bên dưới.'}
-                </p>
                 <div className="bg-white p-5 rounded-3xl shadow-xl inline-block mb-6 border border-gray-100">
                   <img
                     src={qrImgFailed ? fallbackQrUrl : primaryQrUrl}
@@ -284,9 +268,6 @@ export function CheckoutModal({
                       if (!qrImgFailed) setQrImgFailed(true);
                     }}
                   />
-                  <p className="text-[11px] font-bold text-gray-400 mt-2">
-                    Mở {customerMethodLabel} trên điện thoại để quét mã VietQR
-                  </p>
                 </div>
 
                 <div className="space-y-2 text-left bg-white p-5 sm:p-6 rounded-2xl border border-primary-light/20 text-xs sm:text-sm">
@@ -320,9 +301,6 @@ export function CheckoutModal({
                     <span className="text-primary-dark font-black font-mono text-right">{transferNote}</span>
                   </p>
                 </div>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs font-medium text-left">
-                ⚠️ Lưu ý: Nếu bạn chưa chuyển khoản thành công, giao dịch chưa được tính là đã thanh toán và chưa thể tạo thành đơn hàng chính thức.
               </div>
               <div className="flex gap-4">
                 <button
@@ -1080,7 +1058,9 @@ export function CheckoutModal({
                         <>
                           <Sparkles className="w-5 h-5 group-hover:rotate-12 transition-transform" />
                           <span>
-                            {['bank', 'vnpay', 'momo', 'zalopay'].includes(customerInfo.paymentMethod)
+                            {isMobileDevice() && ['vnpay', 'momo', 'zalopay'].includes(customerInfo.paymentMethod)
+                              ? 'THANH TOÁN QUA ỨNG DỤNG ⚡'
+                              : ['bank', 'vnpay', 'momo', 'zalopay'].includes(customerInfo.paymentMethod)
                               ? 'THANH TOÁN & TẠO MÃ QR ⚡'
                               : 'XÁC NHẬN ĐẶT HÀNG 🐾'}
                           </span>
