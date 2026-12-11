@@ -318,7 +318,7 @@ export function QuickViewModal({
                       : 'cursor-pointer'
                   }`}
                 >
-                  {isQuickOutOfStock ? 'Hết hàng' : 'Mua luôn ✨'}
+                  {isQuickOutOfStock ? 'Hết hàng' : 'Mua ngay✨'}
                 </button>
                 <button
                   type="button"
