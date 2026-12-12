@@ -2,13 +2,21 @@ import React, { useState, useMemo } from 'react';
 import { 
   Search, Package, Truck, Check, CheckCircle, Clock, RotateCcw, 
   MessageSquare, Eye, Printer, ShieldAlert, FileText,
-  Sliders, User, AlertCircle
+  Sliders, User
 } from 'lucide-react';
 import { ShippingConfig } from '../../types/shipping';
 import { checkCustomerBlacklistStatus } from '../../utils/blacklistHelper';
 import { getOrderPaymentStatusInfo, getPaymentMethodLabel, isOnlinePaymentMethod } from '../../utils/payment';
 import { getCustomerCode } from '../../utils/helpers';
-import { isEffectiveCancelledOrder, isOrderModificationOnly } from '../../utils/orderHelpers';
+import {
+  isEffectiveCancelledOrder,
+  isOrderModificationOnly,
+  isAwaitingReceiptConfirmation,
+  isReceiptConfirmedStatus,
+  getOrderReceiptDeadlineMs,
+  formatReceiptCountdown,
+  getOrderReturnDeadlineMs
+} from '../../utils/orderHelpers';
 
 interface ShopeeOrderManagementProps {
   orders: any[];
@@ -66,6 +74,20 @@ export const ShopeeOrderManagement: React.FC<ShopeeOrderManagementProps> = ({
     message: string;
     onConfirm: () => Promise<void>;
   } | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const hasAwaitingReceiptOrders = useMemo(
+    () => orders.some(o => isAwaitingReceiptConfirmation(o)),
+    [orders]
+  );
+
+  React.useEffect(() => {
+    if (!hasAwaitingReceiptOrders) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasAwaitingReceiptOrders]);
 
   const showInlineNotice = (message: string, type: 'info' | 'success' | 'warning' = 'success') => {
     setNoticeBanner({ message, type });
@@ -89,7 +111,7 @@ export const ShopeeOrderManagement: React.FC<ShopeeOrderManagementProps> = ({
       }).length,
       completed: orders.filter(o => {
         const s = getEffectiveStatus(o);
-        return s === 'Đã giao' || s === 'Đã giao đơn hàng';
+        return isReceiptConfirmedStatus(s) || s === 'Đã giao đơn hàng';
       }).length,
       cancelled_returned: orders.filter(o => isEffectiveCancelledOrder(o) || o.status === 'Trả hàng' || o.status === 'Giao không thành công').length
     };
@@ -116,7 +138,7 @@ export const ShopeeOrderManagement: React.FC<ShopeeOrderManagementProps> = ({
       if (activeTab === 'unconfirmed' && effectiveStatus !== 'Chờ xác nhận') return false;
       if (activeTab === 'to_ship' && effectiveStatus !== 'Chờ lấy hàng') return false;
       if (activeTab === 'shipping' && effectiveStatus !== 'Đang giao hàng' && effectiveStatus !== 'Đang giao' && effectiveStatus !== 'Chờ giao hàng') return false;
-      if (activeTab === 'completed' && effectiveStatus !== 'Đã giao' && effectiveStatus !== 'Đã giao đơn hàng') return false;
+      if (activeTab === 'completed' && !isReceiptConfirmedStatus(effectiveStatus) && effectiveStatus !== 'Đã giao đơn hàng') return false;
       if (activeTab === 'cancelled_returned') {
         const isCancelledOrReturned = isEffectiveCancelledOrder(order) || order.status === 'Trả hàng' || order.status === 'Giao không thành công';
         if (!isCancelledOrReturned) return false;
@@ -564,7 +586,12 @@ export const ShopeeOrderManagement: React.FC<ShopeeOrderManagementProps> = ({
             const createdDate = new Date(order.createdAt || Date.now());
             const deadlineDate = new Date(createdDate.getTime() + 2 * 24 * 60 * 60 * 1000);
             const deadlineShip = "23:59 ngày " + deadlineDate.toLocaleDateString('vi-VN');
-            const returnDeadline = new Date(createdDate.getTime() + 15 * 24 * 60 * 60 * 1000).toLocaleDateString('vi-VN');
+            const returnDeadlineMs = getOrderReturnDeadlineMs(order);
+            const returnDeadline = returnDeadlineMs > 0
+              ? new Date(returnDeadlineMs).toLocaleDateString('vi-VN')
+              : '';
+            const receiptDeadlineMs = effectiveStatus === 'Đã giao đơn hàng' ? getOrderReceiptDeadlineMs(order) : 0;
+            const receiptCountdownText = receiptDeadlineMs > 0 ? formatReceiptCountdown(receiptDeadlineMs, nowMs) : '';
 
             return (
               <div key={order.id} className="bg-white border border-[#e8e8e8] rounded-xs shadow-2xs overflow-hidden">
@@ -714,11 +741,26 @@ export const ShopeeOrderManagement: React.FC<ShopeeOrderManagementProps> = ({
                       </div>
                     )}
 
-                    {(effectiveStatus === 'Đã giao' || effectiveStatus === 'Đã giao đơn hàng') && (
+                    {effectiveStatus === 'Đã giao đơn hàng' && (
                       <div>
-                        <span className="font-bold text-emerald-600 block">Đã nhận được hàng</span>
+                        <span className="font-bold text-emerald-600 block">Đã giao - Chờ xác nhận</span>
+                        <p className="text-[11px] text-amber-600 font-medium leading-tight">
+                          {receiptCountdownText
+                            ? `Tự động xác nhận Đã nhận hàng sau ${receiptCountdownText}`
+                            : 'Đang chờ khách xác nhận nhận hàng (24 giờ).'}
+                        </p>
+                      </div>
+                    )}
+
+                    {isReceiptConfirmedStatus(effectiveStatus) && (
+                      <div>
+                        <span className="font-bold text-emerald-600 block">
+                          {effectiveStatus === 'Đã giao hàng' ? 'Đã giao hàng (Tự động 24h)' : 'Đã nhận được hàng'}
+                        </span>
                         <p className="text-[11px] text-gray-400 leading-tight">
-                          Đã ghi nhận doanh thu. Người mua có thể hoàn trả tới {returnDeadline}.
+                          {returnDeadline
+                            ? `Đã ghi nhận doanh thu. Người mua có thể hoàn trả tới ${returnDeadline}.`
+                            : 'Đã ghi nhận doanh thu.'}
                         </p>
                       </div>
                     )}
@@ -801,7 +843,7 @@ export const ShopeeOrderManagement: React.FC<ShopeeOrderManagementProps> = ({
                             upd.status = 'Chờ lấy hàng';
                           }
                           onUpdateOrderStatus(order.id, upd);
-                          showInlineNotice(`Đã xác nhận thanh toán & chuyển đơn #${orderCode} sang Chờ lấy hàng!`, 'success');
+                          showInlineNotice(`Đã xác nhận đã thanh toán cho đơn #${orderCode}!`, 'success');
                         }}
                         className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold rounded text-[11px] transition-colors cursor-pointer whitespace-nowrap"
                       >

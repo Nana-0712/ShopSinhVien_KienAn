@@ -1,10 +1,18 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
-import { ShoppingBag, X, Phone, MapPin, Check, ShieldAlert, Gift, Tag, Trash2, Minus, Plus, QrCode, RefreshCw, Truck, Sparkles } from "lucide-react";
+import { useState, useEffect, type Dispatch, type SetStateAction } from "react";
+import { ShoppingBag, X, Phone, MapPin, Check, ShieldAlert, Gift, Tag, Trash2, Minus, Plus, QrCode, RefreshCw, Truck, Clock } from "lucide-react";
 import { motion, AnimatePresence } from "../../lib/motion";
 import { cleanImageUrl } from "../../utils/helpers";
 import { getOrderPaymentStatusInfo, getPaymentMethodLabel, isOnlinePaymentMethod } from "../../utils/payment";
 import { evaluateVoucher, getVoucherCategory, selectOptimalVouchers } from "../../utils/vouchers";
-import { getOrderCancelSource, isEffectiveCancelledOrder } from "../../utils/orderHelpers";
+import {
+  getOrderCancelSource,
+  isEffectiveCancelledOrder,
+  RECEIPT_CONFIRM_WINDOW_MS,
+  isAwaitingReceiptConfirmation,
+  isReceiptConfirmedStatus,
+  getOrderReceiptDeadlineMs,
+  formatReceiptCountdown
+} from "../../utils/orderHelpers";
 import { CoinSettings, calculateEarnedCoins } from "../../utils/coinsAndGreetings";
 
 interface OrderDetailAndCancelModalsProps {
@@ -118,8 +126,19 @@ export function OrderDetailAndCancelModals({
   onOpenProductDetail,
   allReviews = [],
 }: OrderDetailAndCancelModalsProps) {
+  void allReviews;
   const [voucherTabOverride, setVoucherTabOverride] = useState<'all' | 'product' | 'shipping' | null>(null);
   const voucherTab = voucherTabOverride ?? initialVoucherTab ?? 'all';
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const isDetailAwaitingConfirm = isAwaitingReceiptConfirmation(orderDetail);
+
+  useEffect(() => {
+    if (!isDetailAwaitingConfirm) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isDetailAwaitingConfirm]);
   const [manualVoucherCode, setManualVoucherCode] = useState('');
   const [manualVoucherFeedback, setManualVoucherFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -200,13 +219,23 @@ export function OrderDetailAndCancelModals({
                             </p>
                           )}
                           <span className={`inline-block px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest ${
-                            orderDetail.status === 'Đã giao' ? 'bg-green-100 text-green-600' :
+                            isReceiptConfirmedStatus(orderDetail.status) ? 'bg-green-100 text-green-600' :
                             orderDetail.status === 'Đã hủy' ? 'bg-red-100 text-red-600' :
                             orderDetail.status === 'Trả hàng' ? 'bg-orange-100 text-orange-600' :
                             'bg-primary-light/20 text-primary-dark'
                           }`}>
-                            {orderDetail.status}
+                            {isAwaitingReceiptConfirmation(orderDetail) ? 'Đã giao hàng' : orderDetail.status}
                           </span>
+                          {isAwaitingReceiptConfirmation(orderDetail) && (() => {
+                            const dl = getOrderReceiptDeadlineMs(orderDetail);
+                            const cd = dl > 0 ? formatReceiptCountdown(dl, nowMs) : '';
+                            if (!cd) return null;
+                            return (
+                              <p className="text-[11px] font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200 inline-flex items-center gap-1">
+                                <Clock className="w-3.5 h-3.5" /> Tự động xác nhận Đã nhận hàng sau {cd}
+                              </p>
+                            );
+                          })()}
                         </div>
                       );
                     })()}
@@ -217,7 +246,7 @@ export function OrderDetailAndCancelModals({
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest">Sản phẩm đã mua</h4>
                     {!isAdminView && onOpenProductDetail && (
-                      <span className="text-[11px] font-bold text-primary-dark">Nhấn vào sản phẩm để xem chi tiết</span>
+                      <span className="text-[11px] font-bold text-primary-dark"></span>
                     )}
                   </div>
                   <div className="space-y-3">
@@ -251,9 +280,6 @@ export function OrderDetailAndCancelModals({
                           </div>
                           <div className="text-right shrink-0">
                             <p className="font-black text-primary-dark">{((item.product?.price || 0) * item.quantity).toLocaleString('vi-VN')}đ</p>
-                            {canOpenProduct && (
-                              <span className="text-[10px] font-bold text-primary-dark/80 group-hover:underline">Xem chi tiết ›</span>
-                            )}
                           </div>
                         </div>
                       );
@@ -294,6 +320,22 @@ export function OrderDetailAndCancelModals({
                         <p className="text-gray-900 font-bold">
                           Phương thức hoàn: <span className="text-gray-700 font-medium">{orderDetail.refundMethod}</span>
                         </p>
+                      )}
+                      {orderDetail.refundBankInfo && (
+                        <div className="mt-2 p-3 bg-white rounded-2xl border border-orange-200 space-y-1">
+                          <p className="text-[11px] font-black text-orange-900 uppercase tracking-wider">
+                            Thông tin tài khoản nhận tiền hoàn:
+                          </p>
+                          <p className="text-gray-900 font-bold">
+                            Chuyển khoản qua: <span className="font-black">{orderDetail.refundBankInfo.bankName}</span>
+                          </p>
+                          <p className="text-gray-900 font-bold">
+                            Số tài khoản: <span className="font-mono font-black text-emerald-700">{orderDetail.refundBankInfo.accountNumber}</span>
+                          </p>
+                          <p className="text-gray-900 font-bold">
+                            Tên tài khoản: <span className="font-black uppercase">{orderDetail.refundBankInfo.accountHolder}</span>
+                          </p>
+                        </div>
                       )}
                       {(orderDetail.proofImage || orderDetail.proofLink) && (
                         <div className="pt-2">
@@ -367,52 +409,6 @@ export function OrderDetailAndCancelModals({
                   );
                 })()}
 
-                {(() => {
-                  const orderReviews = (allReviews || []).filter(
-                    (r: any) =>
-                      r.orderId?.toString() === orderDetail.id?.toString() ||
-                      (orderDetail.orderCode && r.orderCode === orderDetail.orderCode)
-                  );
-                  if (orderReviews.length === 0) return null;
-                  return (
-                    <div className="p-6 bg-amber-50/50 rounded-3xl border border-amber-200/80 space-y-3">
-                      <p className="text-xs font-black text-amber-900 uppercase tracking-widest flex items-center gap-1.5">
-                        <Sparkles className="w-4 h-4 text-amber-600" />
-                        Đánh giá sản phẩm & Lời cảm ơn từ Shop
-                      </p>
-                      <div className="space-y-3">
-                        {orderReviews.map((rev: any, idx: number) => {
-                          const matchedItem = (orderDetail.items || []).find(
-                            (it: any) => String(it.product?.id) === String(rev.productId)
-                          );
-                          const shopReply = rev.sellerReply?.text || rev.sellerResponse;
-                          return (
-                            <div key={rev.id || idx} className="bg-white p-4 rounded-2xl border border-amber-100 space-y-2 text-xs">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-black text-gray-900 line-clamp-1">
-                                  {matchedItem?.product?.name || rev.productName || "Sản phẩm đã đánh giá"}
-                                </span>
-                                <span className="font-black text-amber-600 shrink-0">
-                                  {"★".repeat(Math.min(5, Math.max(1, Math.round(Number(rev.rating) || 5))))} ({rev.rating || 5}/5)
-                                </span>
-                              </div>
-                              {rev.comment && (
-                                <p className="text-gray-700 font-medium leading-relaxed">{rev.comment}</p>
-                              )}
-                              {shopReply && (
-                                <div className="bg-amber-50/80 border-l-4 border-amber-500 p-3 rounded-r-xl space-y-1">
-                                  <p className="font-black text-amber-900">💌 Lời cảm ơn từ Shop:</p>
-                                  <p className="text-gray-700 font-medium leading-relaxed">{shopReply}</p>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })()}
-
                 <div className="pt-6 border-t space-y-2">
                   <div className="flex justify-between text-sm font-bold text-gray-400">
                     <span>Tạm tính:</span>
@@ -464,6 +460,7 @@ export function OrderDetailAndCancelModals({
                     orderDetail.status !== 'Giao thất bại' &&
                     orderDetail.status !== 'Trả hàng' && (() => {
                     const isAwarded = Boolean(orderDetail.earnedCoinsAwarded);
+                    if (!isAwarded && orderDetail.status === 'Đã giao hàng') return null;
                     const earnedXu = isAwarded
                       ? Math.max(0, Number(orderDetail.earnedCoinsAwardedAmount) || 0)
                       : calculateEarnedCoins(Number(orderDetail.total) || 0, coinSettings);
@@ -503,7 +500,7 @@ export function OrderDetailAndCancelModals({
                     <Check className="w-5 h-5" /> Xác nhận đã thanh toán
                   </button>
                 )}
-                {!isAdminView && (orderDetail.customer?.paymentMethod === 'bank' || orderDetail.paymentMethod === 'bank') && !getOrderPaymentStatusInfo(orderDetail).isPaid && orderDetail.status !== 'Đã hủy' && (
+                {!isAdminView && isOnlinePaymentMethod(orderDetail.customer?.paymentMethod || orderDetail.paymentMethod) && !getOrderPaymentStatusInfo(orderDetail).isPaid && orderDetail.status !== 'Đã hủy' && (
                   <>
                     {onOpenBankPayment && (
                       <button
@@ -538,10 +535,15 @@ export function OrderDetailAndCancelModals({
                   <>
                     <button
                       onClick={() => {
-                        const upd = { status: 'Đã giao đơn hàng', deliveredAt: new Date().toISOString() };
+                        const nowIso = new Date().toISOString();
+                        const upd = {
+                          status: 'Đã giao đơn hàng',
+                          deliveredAt: nowIso,
+                          confirmReceiptDeadlineAt: new Date(Date.now() + RECEIPT_CONFIRM_WINDOW_MS).toISOString()
+                        };
                         handleUpdateOrderStatus(orderDetail.id, upd);
                         setOrderDetail((prev: any) => prev ? { ...prev, ...upd } : null);
-                        showAlert("Đã xác nhận giao hàng thành công! 🌸", "success");
+                        showAlert("Đã xác nhận giao hàng thành công! Đã bắt đầu đếm ngược 24 giờ chờ khách xác nhận. 🌸", "success");
                       }}
                       className="flex-1 min-w-[140px] py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-black transition-all shadow-lg shadow-emerald-200 flex items-center justify-center gap-2 cursor-pointer"
                     >
@@ -647,9 +649,7 @@ export function OrderDetailAndCancelModals({
                     orderDetail.status === 'Chờ giao hàng' ||
                     orderDetail.status === 'Đang giao hàng' ||
                     orderDetail.status === 'Đang giao';
-                  const isShopMarkedDelivered =
-                    orderDetail.status === 'Đã giao đơn hàng' ||
-                    orderDetail.status === 'Đã giao hàng';
+                  const isShopMarkedDelivered = isAwaitingReceiptConfirmation(orderDetail);
                   if (!isAwaitingShipping && !isShopMarkedDelivered) return null;
                   return (
                     <button

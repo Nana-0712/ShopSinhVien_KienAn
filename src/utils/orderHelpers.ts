@@ -1,3 +1,62 @@
+import { toSafeMs } from './helpers';
+
+export const RECEIPT_CONFIRM_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const RETURN_WINDOW_DAYS = 7;
+export const RETURN_WINDOW_MS = RETURN_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+
+export const isAwaitingReceiptConfirmation = (order: any): boolean => {
+  return order?.status === 'Đã giao đơn hàng';
+};
+
+export const isReceiptConfirmedStatus = (status?: unknown): boolean => {
+  return status === 'Đã giao' || status === 'Đã giao hàng';
+};
+
+export const isOrderCompletedOrDelivered = (order: any): boolean => {
+  return isReceiptConfirmedStatus(order?.status);
+};
+
+export const getOrderReceiptDeadlineMs = (order: any): number => {
+  if (!order) return 0;
+  const explicitDeadline = toSafeMs(order.confirmReceiptDeadlineAt);
+  if (explicitDeadline > 0) return explicitDeadline;
+  const deliveredMs = toSafeMs(order.deliveredAt);
+  if (deliveredMs > 0) return deliveredMs + RECEIPT_CONFIRM_WINDOW_MS;
+  if (order.status === 'Đã giao đơn hàng') {
+    const fallbackBase = toSafeMs(order.updatedAt) || toSafeMs(order.createdAt);
+    if (fallbackBase > 0) return fallbackBase + RECEIPT_CONFIRM_WINDOW_MS;
+  }
+  return 0;
+};
+
+export const formatReceiptCountdown = (deadlineMs: number, nowMs: number = Date.now()): string => {
+  if (!deadlineMs || deadlineMs <= 0) return '';
+  const remaining = Math.max(0, deadlineMs - nowMs);
+  const h = Math.floor(remaining / 3600000);
+  const m = Math.floor((remaining % 3600000) / 60000);
+  const s = Math.floor((remaining % 60000) / 1000);
+  return `${String(h).padStart(2, '0')}g ${String(m).padStart(2, '0')}p ${String(s).padStart(2, '0')}s`;
+};
+
+export const getOrderReturnAnchorMs = (order: any): number => {
+  if (!order || !isReceiptConfirmedStatus(order.status)) return 0;
+  const confirmedMs = toSafeMs(order.receivedAt) || toSafeMs(order.autoConfirmedAt);
+  if (confirmedMs > 0) return confirmedMs;
+  return toSafeMs(order.deliveredAt) || toSafeMs(order.createdAt);
+};
+
+export const isWithinOrderReturnWindow = (order: any, nowMs: number = Date.now()): boolean => {
+  if (!order || !isReceiptConfirmedStatus(order.status)) return false;
+  const anchorMs = getOrderReturnAnchorMs(order);
+  if (anchorMs <= 0) return false;
+  return (nowMs - anchorMs) <= RETURN_WINDOW_MS;
+};
+
+export const getOrderReturnDeadlineMs = (order: any): number => {
+  const anchorMs = getOrderReturnAnchorMs(order);
+  return anchorMs > 0 ? anchorMs + RETURN_WINDOW_MS : 0;
+};
+
 export const isModificationReasonText = (reason?: unknown): boolean => {
   const r = String(reason || '').toLowerCase().trim();
   if (!r) return false;

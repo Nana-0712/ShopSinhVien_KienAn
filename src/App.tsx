@@ -42,7 +42,16 @@ import {
   parseMonthDayFromDateInput
 } from "./utils/coinsAndGreetings";
 import { resolveFlashSaleModes, computeFlashSaleSchedule } from "./utils/flashSaleMode";
-import { isEffectiveCancelledOrder, isModificationReasonText } from "./utils/orderHelpers";
+import {
+  isEffectiveCancelledOrder,
+  isModificationReasonText,
+  RECEIPT_CONFIRM_WINDOW_MS,
+  RETURN_WINDOW_MS,
+  isReceiptConfirmedStatus,
+  getOrderReceiptDeadlineMs,
+  getOrderReturnAnchorMs,
+  isWithinOrderReturnWindow
+} from "./utils/orderHelpers";
 import {
   isTestOrSampleOrder,
   isTestReturnRequest,
@@ -57,7 +66,7 @@ import { LegacyStatsPanel } from "./components/seller/LegacyStatsPanel";
 import { AuthModal } from "./components/modals/AuthModal";
 import { MyOrdersModal } from "./components/modals/MyOrdersModal";
 import { OrderTrackingModal, type GuestTrackingVerificationState } from "./components/modals/OrderTrackingModal";
-import { ReturnAndReviewModals } from "./components/modals/ReturnAndReviewModals";
+import { ReturnAndReviewModals, type ReturnBankFormErrors } from "./components/modals/ReturnAndReviewModals";
 import { QuickViewModal } from "./components/modals/QuickViewModal";
 import { CheckoutModal } from "./components/modals/CheckoutModal";
 import { PinkPantherAssistantModal } from "./components/modals/PinkPantherAssistantModal";
@@ -68,6 +77,7 @@ import { FlashSaleModals } from "./components/modals/FlashSaleModals";
 import { BankTransferPaymentView } from "./components/modals/BankTransferPaymentView";
 import { CustomerFlyingLetterModal } from "./components/modals/CustomerFlyingLetterModal";
 import {
+  VIETNAM_BANKS,
   resolveBankConfig,
   getOrderPaymentStatusInfo,
   isOnlinePaymentMethod,
@@ -227,7 +237,8 @@ import {
   deleteField,
   arrayUnion,
   increment,
-  writeBatch
+  writeBatch,
+  runTransaction
 } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { VIETNAM_PROVINCES } from "./data/provinces";
@@ -1594,14 +1605,13 @@ export default function App() {
       );
     };
 
-    const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
     const isWithin7Days = (ord: any) => {
-      const refMs = toSafeMs(ord.receivedAt || ord.deliveredAt || ord.createdAt);
-      if (!refMs) return true;
-      return (Date.now() - refMs) <= SEVEN_DAYS_MS;
+      const refMs = getOrderReturnAnchorMs(ord);
+      if (!refMs) return false;
+      return (Date.now() - refMs) <= RETURN_WINDOW_MS;
     };
 
-    const confirmedOrders = ordersWithProduct.filter(o => o.status === 'Đã giao');
+    const confirmedOrders = ordersWithProduct.filter(o => isReceiptConfirmedStatus(o.status));
     if (confirmedOrders.length > 0) {
       const eligibleOrders = confirmedOrders.filter(o => !hasUserReviewedOrderProduct(o.id) && isWithin7Days(o));
       if (eligibleOrders.length > 0) {
@@ -1810,7 +1820,12 @@ export default function App() {
   const [returnSelectedItems, setReturnSelectedItems] = useState<string[]>([]);
   const [returnReason, setReturnReason] = useState<string>("Giao sai sản phẩm");
   const [returnNotes, setReturnNotes] = useState<string>("");
-  const [returnRefundMethod, setReturnRefundMethod] = useState<string>("Chuyển khoản");
+  const [returnRefundMethod, setReturnRefundMethod] = useState<string>("Chuyển khoản ngân hàng");
+  const [returnRefundBankCode, setReturnRefundBankCode] = useState<string>("");
+  const [returnRefundBankName, setReturnRefundBankName] = useState<string>("");
+  const [returnRefundAccountNumber, setReturnRefundAccountNumber] = useState<string>("");
+  const [returnRefundAccountHolder, setReturnRefundAccountHolder] = useState<string>("");
+  const [returnBankFormErrors, setReturnBankFormErrors] = useState<ReturnBankFormErrors>({});
   const [returnProofImage, setReturnProofImage] = useState<string>("");
   const [returnProofImages, setReturnProofImages] = useState<string[]>([]);
   const [newProofImageInput, setNewProofImageInput] = useState<string>("");
@@ -1826,7 +1841,12 @@ export default function App() {
       setReturnSelectedItems(itemIds);
       setReturnReason("Giao sai sản phẩm");
       setReturnNotes("");
-      setReturnRefundMethod(user ? "Ví Chibi" : "Chuyển khoản");
+      setReturnRefundMethod("Chuyển khoản ngân hàng");
+      setReturnRefundBankCode("");
+      setReturnRefundBankName("");
+      setReturnRefundAccountNumber("");
+      setReturnRefundAccountHolder("");
+      setReturnBankFormErrors({});
       setReturnProofImage("");
       setReturnProofImages([]);
       setNewProofImageInput("");
@@ -4031,7 +4051,7 @@ export default function App() {
     const reviewCheck = canUserReviewProduct(productPage.id);
     const contextOrderId = reviewingContext?.orderId ? String(reviewingContext.orderId) : "";
     const targetOrder = contextOrderId
-      ? orders.find(o => String(o.id) === contextOrderId && o.status === 'Đã giao')
+      ? orders.find(o => String(o.id) === contextOrderId && isReceiptConfirmedStatus(o.status))
       : reviewCheck.order;
 
     if (!reviewCheck.canReview || !targetOrder) {
@@ -4061,9 +4081,8 @@ export default function App() {
       return;
     }
 
-    const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-    const orderRefMs = toSafeMs(targetOrder.receivedAt || targetOrder.deliveredAt || targetOrder.createdAt);
-    if (orderRefMs && (Date.now() - orderRefMs) > SEVEN_DAYS_MS) {
+    const orderRefMs = getOrderReturnAnchorMs(targetOrder);
+    if (orderRefMs && (Date.now() - orderRefMs) > RETURN_WINDOW_MS) {
       showAlert("Đã quá thời hạn 7 ngày kể từ khi nhận hàng để đánh giá sản phẩm này!", "info");
       setShowWriteReview(false);
       setReviewingContext(null);
@@ -4099,70 +4118,265 @@ export default function App() {
     }
   };
 
+  const processingReceiptOrderIdsRef = useRef<Set<string>>(new Set());
+  const autoConfirmLastAttemptRef = useRef<Map<string, number>>(new Map());
+
   const handleConfirmReceived = async (orderId: string | number) => {
+    const idStr = String(orderId || "").trim();
+    if (!idStr || processingReceiptOrderIdsRef.current.has(idStr)) return;
+    processingReceiptOrderIdsRef.current.add(idStr);
+
     try {
       const nowIso = new Date().toISOString();
-      const orderRef = doc(db, "orders", String(orderId));
-      const existingSnap = await getDoc(orderRef).catch(() => null);
-      const existingData: any =
-        existingSnap && existingSnap.exists()
-          ? existingSnap.data()
-          : orders.find(o => String(o.id) === String(orderId)) || null;
+      const orderRef = doc(db, "orders", idStr);
 
-      const targetCustomerUid =
-        existingData?.userId && existingData.userId !== 'guest'
-          ? String(existingData.userId)
-          : '';
-      const alreadyAwardedCoins = Boolean(existingData?.earnedCoinsAwarded);
-      let awardedCoinsAmount = 0;
+      const txOutcome = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(orderRef);
+        if (!snap.exists()) {
+          return { outcome: "missing" as const };
+        }
+        const current: any = snap.data() || {};
+        if (isReceiptConfirmedStatus(current.status) || current.receivedAt || current.autoConfirmedAt) {
+          return { outcome: "already_confirmed" as const, existing: current };
+        }
 
-      if (!alreadyAwardedCoins && targetCustomerUid) {
-        const coinsToAward = calculateEarnedCoins(Number(existingData?.total) || 0, coinSettings);
-        if (coinsToAward > 0) {
-          try {
-            const custRef = doc(db, "users", targetCustomerUid);
-            const custSnap = await getDoc(custRef);
+        const targetCustomerUid =
+          current?.userId && current.userId !== "guest" ? String(current.userId) : "";
+        const alreadyAwardedCoins = Boolean(current?.earnedCoinsAwarded);
+        const canUpdateCustomerDoc = Boolean(
+          targetCustomerUid &&
+            !alreadyAwardedCoins &&
+            (isShopManager(user) ||
+              (auth.currentUser?.uid && auth.currentUser.uid === targetCustomerUid) ||
+              targetCustomerUid.startsWith("phone_") ||
+              (user?.uid === targetCustomerUid && user?.registeredBy === "phone"))
+        );
+
+        let awardedCoinsAmount = 0;
+        let updatedCoins: number | null = null;
+        let custRef: ReturnType<typeof doc> | null = null;
+        let custSnap: any = null;
+
+        if (canUpdateCustomerDoc) {
+          const coinsToAward = calculateEarnedCoins(Number(current?.total) || 0, coinSettings);
+          if (coinsToAward > 0) {
+            custRef = doc(db, "users", targetCustomerUid);
+            custSnap = await tx.get(custRef);
             if (custSnap.exists()) {
               const currentCoins = Math.max(0, Number(custSnap.data()?.coins) || 0);
-              const updatedCoins = currentCoins + coinsToAward;
-              await updateDoc(custRef, { coins: updatedCoins, updatedAt: nowIso });
+              updatedCoins = currentCoins + coinsToAward;
               awardedCoinsAmount = coinsToAward;
-              if (user?.uid === targetCustomerUid) {
-                setUser((prev: any) => (prev ? { ...prev, coins: updatedCoins } : prev));
-              }
             }
-          } catch (awardErr) {
-            console.warn("Coin award on confirm received warning:", awardErr);
           }
         }
+
+        const deliveredIso = current?.deliveredAt || nowIso;
+        const deliveredMs = toSafeMs(deliveredIso) || Date.now();
+        const deadlineIso =
+          current?.confirmReceiptDeadlineAt ||
+          new Date(deliveredMs + RECEIPT_CONFIRM_WINDOW_MS).toISOString();
+
+        const updateFields = sanitizeFirestoreData({
+          status: "Đã giao",
+          receivedAt: nowIso,
+          deliveredAt: deliveredIso,
+          confirmReceiptDeadlineAt: deadlineIso,
+          receiptConfirmedBy: "customer",
+          ...(canUpdateCustomerDoc
+            ? {
+                earnedCoinsAwarded: true,
+                earnedCoinsAwardedAmount: awardedCoinsAmount,
+                earnedCoinsAwardedAt: nowIso
+              }
+            : {})
+        });
+
+        if (custRef && custSnap && custSnap.exists() && updatedCoins !== null) {
+          tx.update(custRef, { coins: updatedCoins, updatedAt: nowIso });
+        }
+        tx.update(orderRef, updateFields);
+
+        return {
+          outcome: "confirmed" as const,
+          updateFields,
+          awardedCoinsAmount,
+          updatedCoins,
+          targetCustomerUid
+        };
+      });
+
+      if (txOutcome.outcome === "missing") {
+        showAlert("Không tìm thấy đơn hàng này trên hệ thống!", "error");
+        return;
       }
 
-      const updateFields = sanitizeFirestoreData({
-        status: 'Đã giao',
-        receivedAt: nowIso,
-        deliveredAt: nowIso,
-        ...(!alreadyAwardedCoins
-          ? {
-              earnedCoinsAwarded: true,
-              earnedCoinsAwardedAmount: awardedCoinsAmount,
-              earnedCoinsAwardedAt: nowIso
-            }
-          : {})
-      });
-      await updateDoc(orderRef, updateFields);
-      setOrderDetail(prev => (prev && String(prev.id) === String(orderId)) ? { ...prev, ...updateFields } : prev);
-      setOrderTrackingResults(prev => prev.map(o => String(o.id) === String(orderId) ? { ...o, ...updateFields } : o));
+      if (txOutcome.outcome === "already_confirmed") {
+        const synced = txOutcome.existing || {};
+        setOrderDetail((prev: any) => (prev && String(prev.id) === idStr ? { ...prev, ...synced } : prev));
+        setOrderTrackingResults((prev) =>
+          prev.map((o) => (String(o.id) === idStr ? { ...o, ...synced } : o))
+        );
+        showAlert("Đơn hàng này đã được xác nhận nhận hàng trước đó rồi 🌸", "info");
+        return;
+      }
+
+      if (txOutcome.targetCustomerUid && user?.uid === txOutcome.targetCustomerUid && txOutcome.updatedCoins !== null) {
+        setUser((prev: any) => (prev ? { ...prev, coins: txOutcome.updatedCoins } : prev));
+      }
+
+      setOrderDetail((prev: any) =>
+        prev && String(prev.id) === idStr ? { ...prev, ...txOutcome.updateFields } : prev
+      );
+      setOrderTrackingResults((prev) =>
+        prev.map((o) => (String(o.id) === idStr ? { ...o, ...txOutcome.updateFields } : o))
+      );
       showAlert(
-        awardedCoinsAmount > 0
-          ? `Xác nhận đã nhận hàng thành công! Bạn được cộng +${awardedCoinsAmount.toLocaleString('vi-VN')} Xu tích lũy 🌸`
+        txOutcome.awardedCoinsAmount > 0
+          ? `Xác nhận đã nhận hàng thành công! Bạn được cộng +${txOutcome.awardedCoinsAmount.toLocaleString("vi-VN")} Xu tích lũy 🌸`
           : "Xác nhận đã nhận hàng thành công! Đơn hàng đã chuyển sang mục Đã giao. Cảm ơn bạn rất nhiều 🌸",
         "success"
       );
     } catch (error) {
       console.error("Error confirming order receipt:", error);
       showAlert("Có lỗi xảy ra khi xác nhận nhận hàng. Thử lại sau nhé!", "error");
+    } finally {
+      processingReceiptOrderIdsRef.current.delete(idStr);
     }
   };
+
+  const autoConfirmOrderAfter24h = useCallback(
+    async (orderId: string | number) => {
+      const idStr = String(orderId || "").trim();
+      if (!idStr || processingReceiptOrderIdsRef.current.has(idStr)) return;
+      const lastAttempt = autoConfirmLastAttemptRef.current.get(idStr) || 0;
+      if (Date.now() - lastAttempt < 60000) return;
+
+      processingReceiptOrderIdsRef.current.add(idStr);
+      autoConfirmLastAttemptRef.current.set(idStr, Date.now());
+
+      try {
+        const orderRef = doc(db, "orders", idStr);
+        const txOutcome = await runTransaction(db, async (tx) => {
+          const snap = await tx.get(orderRef);
+          if (!snap.exists()) return { outcome: "missing" as const };
+          const current: any = snap.data() || {};
+
+          if (
+            current.status !== "Đã giao đơn hàng" ||
+            Boolean(current.receivedAt) ||
+            Boolean(current.autoConfirmedAt) ||
+            isReceiptConfirmedStatus(current.status)
+          ) {
+            return { outcome: "already_processed" as const, existing: current };
+          }
+
+          const deadlineMs = getOrderReceiptDeadlineMs(current);
+          if (!deadlineMs || Date.now() < deadlineMs) {
+            return { outcome: "not_expired" as const };
+          }
+
+          const autoConfirmIso = new Date(deadlineMs).toISOString();
+          const processedAtIso = new Date().toISOString();
+          const deliveredIso =
+            current.deliveredAt || new Date(deadlineMs - RECEIPT_CONFIRM_WINDOW_MS).toISOString();
+
+          const updateFields = sanitizeFirestoreData({
+            status: "Đã giao hàng",
+            receivedAt: autoConfirmIso,
+            deliveredAt: deliveredIso,
+            confirmReceiptDeadlineAt: autoConfirmIso,
+            autoConfirmed: true,
+            autoConfirmedAt: autoConfirmIso,
+            autoConfirmProcessedAt: processedAtIso,
+            receiptConfirmedBy: "system_auto_24h"
+          });
+
+          tx.update(orderRef, updateFields);
+
+          return {
+            outcome: "auto_confirmed" as const,
+            updateFields
+          };
+        });
+
+        if (txOutcome.outcome === "already_processed" && txOutcome.existing) {
+          setOrderDetail((prev: any) =>
+            prev && String(prev.id) === idStr ? { ...prev, ...txOutcome.existing } : prev
+          );
+          setOrderTrackingResults((prev) =>
+            prev.map((o) => (String(o.id) === idStr ? { ...o, ...txOutcome.existing } : o))
+          );
+          return;
+        }
+
+        if (txOutcome.outcome === "auto_confirmed") {
+          setOrderDetail((prev: any) =>
+            prev && String(prev.id) === idStr ? { ...prev, ...txOutcome.updateFields } : prev
+          );
+          setOrderTrackingResults((prev) =>
+            prev.map((o) => (String(o.id) === idStr ? { ...o, ...txOutcome.updateFields } : o))
+          );
+          setOrders((prev) =>
+            prev.map((o) => (String(o.id) === idStr ? { ...o, ...txOutcome.updateFields } : o))
+          );
+        }
+      } catch (error) {
+        console.warn("Auto-confirm 24h order warning:", idStr, error);
+      } finally {
+        processingReceiptOrderIdsRef.current.delete(idStr);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const candidateMap = new Map<string, any>();
+    orders.forEach((o) => {
+      if (o?.id && o.status === "Đã giao đơn hàng" && !o.receivedAt && !o.autoConfirmedAt) {
+        candidateMap.set(String(o.id), o);
+      }
+    });
+    orderTrackingResults.forEach((o) => {
+      if (o?.id && o.status === "Đã giao đơn hàng" && !o.receivedAt && !o.autoConfirmedAt) {
+        candidateMap.set(String(o.id), o);
+      }
+    });
+    if (candidateMap.size === 0) return;
+
+    const runSweep = () => {
+      const now = Date.now();
+      let nearestRemainingMs = Infinity;
+      candidateMap.forEach((ord, oid) => {
+        const deadlineMs = getOrderReceiptDeadlineMs(ord);
+        if (!deadlineMs) return;
+        const remaining = deadlineMs - now;
+        if (remaining <= 0) {
+          void autoConfirmOrderAfter24h(oid);
+        } else if (remaining < nearestRemainingMs) {
+          nearestRemainingMs = remaining;
+        }
+      });
+      return nearestRemainingMs;
+    };
+
+    const nextRemaining = runSweep();
+    let timeoutId: number | undefined;
+    if (Number.isFinite(nextRemaining) && nextRemaining > 0) {
+      const delay = Math.min(nextRemaining + 300, 2147483647);
+      timeoutId = window.setTimeout(() => {
+        runSweep();
+      }, delay);
+    }
+
+    const intervalId = window.setInterval(() => {
+      runSweep();
+    }, 60000);
+
+    return () => {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+      window.clearInterval(intervalId);
+    };
+  }, [orders, orderTrackingResults, autoConfirmOrderAfter24h]);
 
   const handleToggleReturnItem = (itemId: string) => {
     setReturnSelectedItems(prev => 
@@ -4185,10 +4399,49 @@ export default function App() {
       showAlert("Không tìm thấy thông tin đơn hàng cần trả! 🌸", "error");
       return;
     }
+    if (!isReceiptConfirmedStatus(showReturnModal.order.status)) {
+      showAlert("Đơn hàng cần được xác nhận đã nhận hàng hoặc hệ thống tự động xác nhận sau 24 giờ mới có thể trả hàng/hoàn tiền! 🌸", "warning");
+      return;
+    }
+    if (!isWithinOrderReturnWindow(showReturnModal.order)) {
+      showAlert("Đã quá thời hạn 7 ngày trả hàng/hoàn tiền kể từ thời điểm xác nhận nhận hàng! 🌸", "warning");
+      return;
+    }
     if (returnSelectedItems.length === 0) {
       showAlert("Vui lòng chọn ít nhất một sản phẩm để trả hàng! 🌸", "error");
       return;
     }
+
+    const bankValidationErrors: ReturnBankFormErrors = {};
+    const matchedBank = VIETNAM_BANKS.find((b) => b.bin === returnRefundBankCode);
+    const resolvedBankName =
+      returnRefundBankCode === "OTHER"
+        ? returnRefundBankName.trim()
+        : (matchedBank?.shortName || returnRefundBankName.trim());
+    const cleanAccountNumber = returnRefundAccountNumber.replace(/\s+/g, "").trim();
+    const cleanAccountHolder = returnRefundAccountHolder.trim();
+
+    if (!returnRefundBankCode) {
+      bankValidationErrors.bankCode = "Vui lòng chọn ngân hàng nhận tiền hoàn.";
+    }
+    if (returnRefundBankCode === "OTHER" && !resolvedBankName) {
+      bankValidationErrors.bankName = "Vui lòng nhập tên ngân hàng tại Việt Nam.";
+    }
+    if (!cleanAccountNumber) {
+      bankValidationErrors.accountNumber = "Vui lòng nhập số tài khoản nhận tiền hoàn.";
+    } else if (!/^[a-zA-Z0-9]{4,30}$/.test(cleanAccountNumber)) {
+      bankValidationErrors.accountNumber = "Số tài khoản không hợp lệ (chỉ gồm chữ hoặc số, 4-30 ký tự).";
+    }
+    if (!cleanAccountHolder) {
+      bankValidationErrors.accountHolder = "Vui lòng nhập tên chủ tài khoản nhận tiền hoàn.";
+    }
+
+    if (Object.keys(bankValidationErrors).length > 0) {
+      setReturnBankFormErrors(bankValidationErrors);
+      showAlert("Vui lòng điền đầy đủ thông tin tài khoản ngân hàng nhận tiền hoàn trước khi gửi yêu cầu! 🌸", "warning");
+      return;
+    }
+    setReturnBankFormErrors({});
 
     try {
       const order = showReturnModal.order;
@@ -4214,6 +4467,8 @@ export default function App() {
         orderId: order.id ? String(order.id) : "",
         userId: user.uid,
         customerName: order.customer?.name || user.name || "Khách hàng",
+        customerPhone: order.customer?.phone || user.phone || "",
+        orderCode: order.orderCode || (order.id ? String(order.id) : ""),
         items: filteredItems,
         reason: returnReason || "Giao sai sản phẩm",
         notes: returnNotes || "",
@@ -4221,7 +4476,13 @@ export default function App() {
         proofImages: allProofImages,
         proofVideo: returnProofVideo.trim(),
         proofLink: primaryProofLink,
-        refundMethod: returnRefundMethod || "Ví Chibi",
+        refundMethod: "Chuyển khoản ngân hàng",
+        refundBankInfo: {
+          bankCode: matchedBank?.code || returnRefundBankCode,
+          bankName: resolvedBankName,
+          accountNumber: cleanAccountNumber,
+          accountHolder: cleanAccountHolder.toUpperCase()
+        },
         status: "Chờ xử lý", // Trạng thái: Chờ xử lý, Đã duyệt, Đang gửi trả hàng, Đã nhận hàng hoàn, Đã hoàn tiền, Từ chối
         adminNote: "",
         refundAmount, // exact proportional total paid
@@ -4405,9 +4666,8 @@ export default function App() {
   const handleReviewProductsOfOrder = (order: any) => {
     if (!order.items || order.items.length === 0) return;
 
-    const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-    const refMs = toSafeMs(order.receivedAt || order.deliveredAt || order.createdAt);
-    if (refMs && (Date.now() - refMs) > SEVEN_DAYS_MS) {
+    const refMs = getOrderReturnAnchorMs(order);
+    if (refMs && (Date.now() - refMs) > RETURN_WINDOW_MS) {
       showAlert("Đã quá thời hạn 7 ngày kể từ ngày nhận hàng để đánh giá đơn hàng này.", "info");
       return;
     }
@@ -11118,10 +11378,7 @@ export default function App() {
         nextStatusLower === 'boom hàng' ||
         Boolean(updateData?.isBoomed);
       const isDeliveredStatus =
-        !isFailedDelivery && (
-          nextStatusLower === 'đã giao' ||
-          nextStatusLower === 'đã giao đơn hàng'
-        );
+        !isFailedDelivery && nextStatusLower === 'đã giao';
       const isCancelledStatus = nextStatusLower === 'đã hủy';
 
       const coinsUsedOnOrder = Number(existingOrderData?.coinsUsed ?? localOrder?.coinsUsed) || 0;
@@ -11223,8 +11480,25 @@ export default function App() {
                 earnedCoinsAwardedAt: nowIso
               }
             : {});
+      const deliveryCountdownFields =
+        nextStatusLower === 'đã giao đơn hàng'
+          ? (() => {
+              const resolvedDeliveredAt =
+                updateData?.deliveredAt || existingOrderData?.deliveredAt || nowIso;
+              const deliveredMs = toSafeMs(resolvedDeliveredAt) || Date.now();
+              const resolvedDeadlineAt =
+                updateData?.confirmReceiptDeadlineAt ||
+                existingOrderData?.confirmReceiptDeadlineAt ||
+                new Date(deliveredMs + RECEIPT_CONFIRM_WINDOW_MS).toISOString();
+              return {
+                deliveredAt: resolvedDeliveredAt,
+                confirmReceiptDeadlineAt: resolvedDeadlineAt
+              };
+            })()
+          : {};
       const enrichedUpdate = sanitizeFirestoreData({
         ...updateData,
+        ...deliveryCountdownFields,
         ...refundFields,
         ...awardFields,
         handledByUid: actor.actorUid,
@@ -16173,6 +16447,16 @@ export default function App() {
         setReturnProofVideo={setReturnProofVideo}
         returnRefundMethod={returnRefundMethod}
         setReturnRefundMethod={setReturnRefundMethod}
+        returnRefundBankCode={returnRefundBankCode}
+        setReturnRefundBankCode={setReturnRefundBankCode}
+        returnRefundBankName={returnRefundBankName}
+        setReturnRefundBankName={setReturnRefundBankName}
+        returnRefundAccountNumber={returnRefundAccountNumber}
+        setReturnRefundAccountNumber={setReturnRefundAccountNumber}
+        returnRefundAccountHolder={returnRefundAccountHolder}
+        setReturnRefundAccountHolder={setReturnRefundAccountHolder}
+        returnBankFormErrors={returnBankFormErrors}
+        setReturnBankFormErrors={setReturnBankFormErrors}
         user={user}
         handleSubmitReturnRequest={handleSubmitReturnRequest}
         showReturnDetailModal={showReturnDetailModal}

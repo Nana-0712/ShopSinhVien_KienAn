@@ -99,6 +99,13 @@
         "handledByRole": { "type": "string" },
         "lastAction": { "type": "string" },
         "staffActionHistory": { "type": "array" },
+        "deliveredAt": { "type": "string", "format": "date-time" },
+        "confirmReceiptDeadlineAt": { "type": "string", "format": "date-time" },
+        "receivedAt": { "type": "string", "format": "date-time" },
+        "autoConfirmed": { "type": "boolean" },
+        "autoConfirmedAt": { "type": "string", "format": "date-time" },
+        "autoConfirmProcessedAt": { "type": "string", "format": "date-time" },
+        "receiptConfirmedBy": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["customer", "items", "total", "status"]
@@ -416,6 +423,40 @@
         "status": { "type": "string" }
       },
       "required": ["code"]
+    },
+    "ReturnRequest": {
+      "title": "ReturnRequest",
+      "description": "Customer return and refund request with required Vietnam bank transfer account details for manual admin/staff payout",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderId": { "type": "string" },
+        "userId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "items": { "type": "array" },
+        "reason": { "type": "string" },
+        "notes": { "type": "string" },
+        "proofImage": { "type": "string" },
+        "proofImages": { "type": "array", "items": { "type": "string" } },
+        "proofVideo": { "type": "string" },
+        "proofLink": { "type": "string" },
+        "refundMethod": { "type": "string" },
+        "refundBankInfo": {
+          "type": "object",
+          "properties": {
+            "bankCode": { "type": "string" },
+            "bankName": { "type": "string" },
+            "accountNumber": { "type": "string" },
+            "accountHolder": { "type": "string" }
+          }
+        },
+        "status": { "type": "string" },
+        "adminNote": { "type": "string" },
+        "rejectReason": { "type": "string" },
+        "refundAmount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "userId", "reason", "refundMethod", "refundBankInfo", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -502,6 +543,10 @@
     "/vouchers/{voucherId}": {
       "schema": "Voucher",
       "description": "Shop promotion vouchers (product discounts and shipping fee discounts)"
+    },
+    "/return_requests/{requestId}": {
+      "schema": "ReturnRequest",
+      "description": "Customer return and manual bank transfer refund requests"
     }
   }
 }

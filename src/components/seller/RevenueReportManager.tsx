@@ -231,7 +231,7 @@ export const RevenueReportManager: React.FC<RevenueReportManagerProps> = ({
       );
 
       if (orderStatusFilter === 'completed_only') {
-        const isCompleted = o.status === 'Đã giao' || o.status === 'Đã giao đơn hàng' || o.status === 'Hoàn thành';
+        const isCompleted = o.status === 'Đã giao' || o.status === 'Đã giao hàng' || o.status === 'Đã giao đơn hàng' || o.status === 'Hoàn thành';
         if (!isCompleted) return false;
       } else if (orderStatusFilter === 'valid') {
         if (isCancelledOrFailed) return false;

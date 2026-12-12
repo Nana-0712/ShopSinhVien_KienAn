@@ -931,7 +931,7 @@ export const ShopeeCustomerCareManager: React.FC<ShopeeCustomerCareManagerProps>
         Boolean(order.failedDeliveryReason) ||
         (order.cancelReason && order.cancelReason.toLowerCase().includes('boom'));
 
-      const isCompleted = order.status === 'Đã giao đơn hàng' || order.status === 'Đã giao';
+      const isCompleted = order.status === 'Đã giao đơn hàng' || order.status === 'Đã giao' || order.status === 'Đã giao hàng';
       const isCancelled = order.status === 'Đã hủy' || isBoomed;
 
       if (!isCancelled && !order.coinsRefunded && Number(order.coinsUsed) > 0) {

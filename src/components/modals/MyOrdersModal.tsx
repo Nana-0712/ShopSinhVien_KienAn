@@ -1,9 +1,19 @@
-import type { Dispatch, SetStateAction } from "react";
-import { ShoppingBag, X, Truck, RotateCcw, Check, Star, Eye, RefreshCw, QrCode } from "lucide-react";
+import { useState, useEffect, type Dispatch, type SetStateAction } from "react";
+import { ShoppingBag, X, Truck, RotateCcw, Check, Star, Eye, RefreshCw, QrCode, Clock, ChevronDown, ChevronUp } from "lucide-react";
 import { motion } from "../../lib/motion";
 import { toSafeMs, formatSafeDateTime } from "../../utils/helpers";
 import { getOrderPaymentStatusInfo, isOnlinePaymentMethod } from "../../utils/payment";
-import { isEffectiveCancelledOrder, isOrderModificationOnly } from "../../utils/orderHelpers";
+import {
+  RETURN_WINDOW_MS,
+  isEffectiveCancelledOrder,
+  isOrderModificationOnly,
+  isAwaitingReceiptConfirmation,
+  isReceiptConfirmedStatus,
+  getOrderReceiptDeadlineMs,
+  formatReceiptCountdown,
+  getOrderReturnAnchorMs,
+  isWithinOrderReturnWindow
+} from "../../utils/orderHelpers";
 
 interface MyOrdersModalProps {
   onClose: () => void;
@@ -46,6 +56,18 @@ export function MyOrdersModal({
   onOpenOrderDetail,
   onOpenBankPayment
 }: MyOrdersModalProps) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({});
+  const hasAwaitingConfirm = orders.some(o => o.userId === user?.uid && isAwaitingReceiptConfirmation(o));
+
+  useEffect(() => {
+    if (!hasAwaitingConfirm) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasAwaitingConfirm]);
+
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="absolute inset-0 bg-black/60 backdrop-blur-md" />
@@ -124,9 +146,11 @@ export function MyOrdersModal({
                       o.status === "Chờ giao hàng" ||
                       o.status === "Đang giao hàng" ||
                       o.status === "Đang giao" ||
-                      o.status === "Đã giao đơn hàng" ||
-                      o.status === "Đã giao hàng"
+                      o.status === "Đã giao đơn hàng"
                     );
+                  }
+                  if (myOrdersTab === "Đã giao") {
+                    return isReceiptConfirmedStatus(o.status);
                   }
                   return o.status === myOrdersTab;
                 }).length === 0 ? (
@@ -147,9 +171,11 @@ export function MyOrdersModal({
                           o.status === "Chờ giao hàng" ||
                           o.status === "Đang giao hàng" ||
                           o.status === "Đang giao" ||
-                          o.status === "Đã giao đơn hàng" ||
-                          o.status === "Đã giao hàng"
+                          o.status === "Đã giao đơn hàng"
                         );
+                      }
+                      if (myOrdersTab === "Đã giao") {
+                        return isReceiptConfirmedStatus(o.status);
                       }
                       return o.status === myOrdersTab;
                     })
@@ -158,9 +184,9 @@ export function MyOrdersModal({
                       <div
                         key={order.id}
                         onClick={() => onOpenOrderDetail(order)}
-                        className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 flex flex-col justify-between h-[340px] transition-all hover:border-primary-dark/40 hover:shadow-md cursor-pointer"
+                        className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 flex flex-col gap-4 transition-all hover:border-primary-dark/40 hover:shadow-md cursor-pointer"
                       >
-                        <div className="flex justify-between items-start mb-3">
+                        <div className="flex justify-between items-start gap-2">
                           <div>
                             <p className="text-xs font-black text-gray-400 uppercase tracking-widest mb-1">Mã đơn: #{order.orderCode || order.id}</p>
                             <p className="text-xs text-gray-400 font-bold">{formatSafeDateTime(order.createdAt)}</p>
@@ -168,87 +194,99 @@ export function MyOrdersModal({
                           {(() => {
                             const isFailed = order.status === 'Giao không thành công' || order.status === 'Giao hàng không thành công' || order.status === 'Giao thất bại' || order.status === 'delivery_failed';
                             const isInTransit = order.status === 'Chờ giao hàng' || order.status === 'Đang giao hàng' || order.status === 'Đang giao';
-                            const isShopDelivered = order.status === 'Đã giao đơn hàng' || order.status === 'Đã giao hàng';
+                            const isShopDelivered = isAwaitingReceiptConfirmation(order);
+                            const isCompletedDelivered = isReceiptConfirmedStatus(order.status);
+                            const receiptDeadlineMs = isShopDelivered ? getOrderReceiptDeadlineMs(order) : 0;
+                            const countdownText = receiptDeadlineMs > 0 ? formatReceiptCountdown(receiptDeadlineMs, nowMs) : '';
                             const method = order.customer?.paymentMethod || order.paymentMethod;
                             const paymentInfo = getOrderPaymentStatusInfo(order);
                             return (
-                              <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                {isOnlinePaymentMethod(method) && order.status !== 'Đã hủy' && (
-                                  <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                                    paymentInfo.isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                              <div className="flex flex-col items-end gap-1">
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                  {isOnlinePaymentMethod(method) && order.status !== 'Đã hủy' && (
+                                    <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                                      paymentInfo.isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                                    }`}>
+                                      {paymentInfo.label}
+                                    </span>
+                                  )}
+                                  <span className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest ${
+                                    isFailed ? 'bg-red-100 text-red-600' :
+                                    isCompletedDelivered ? 'bg-green-100 text-green-600' :
+                                    isEffectiveCancelledOrder(order) ? 'bg-red-100 text-red-600' :
+                                    isInTransit ? 'bg-blue-100 text-blue-600' :
+                                    isShopDelivered ? 'bg-emerald-100 text-emerald-700' :
+                                    'bg-primary-light/20 text-primary-dark'
                                   }`}>
-                                    {paymentInfo.label}
+                                    {isFailed ? 'Giao không thành công (Đã hủy)' : (order.status === 'Đã hủy' && isOrderModificationOnly(order)) ? 'Chờ xác nhận' : isShopDelivered ? 'Đã giao hàng' : isInTransit ? 'Đang giao hàng' : order.status}
+                                  </span>
+                                </div>
+                                {isShopDelivered && countdownText && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
+                                    <Clock className="w-3 h-3" /> Tự động xác nhận Đã nhận hàng sau {countdownText}
                                   </span>
                                 )}
-                                <span className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest ${
-                                  isFailed ? 'bg-red-100 text-red-600' :
-                                  order.status === 'Đã giao' ? 'bg-green-100 text-green-600' :
-                                  isEffectiveCancelledOrder(order) ? 'bg-red-100 text-red-600' :
-                                  isInTransit ? 'bg-blue-100 text-blue-600' :
-                                  isShopDelivered ? 'bg-emerald-100 text-emerald-700' :
-                                  'bg-primary-light/20 text-primary-dark'
-                                }`}>
-                                  {isFailed ? 'Giao không thành công (Đã hủy)' : (order.status === 'Đã hủy' && isOrderModificationOnly(order)) ? 'Chờ xác nhận' : isShopDelivered ? 'Đã giao hàng - Chờ xác nhận' : isInTransit ? 'Đang giao hàng' : order.status}
-                                </span>
                               </div>
                             );
                           })()}
                         </div>
 
-                        <div className="space-y-3 my-auto h-[140px] overflow-y-auto custom-scrollbar pr-2">
-                          {(order.items || []).map((item: any, idx: number) => (
-                            <div key={idx} className="flex items-center gap-4">
-                              <img src={item.product?.image || "https://picsum.photos/seed/placeholder/100/100"} className="w-12 h-12 rounded-xl object-cover border border-gray-100 shrink-0" />
-                              <div className="flex-grow min-w-0">
-                                <p className="text-sm font-bold text-gray-800 line-clamp-1">{item.product?.name || "Sản phẩm không xác định"}</p>
-                                {item.selectedOptions && Object.keys(item.selectedOptions).length > 0 && (
-                                  <p className="text-[10px] text-primary-dark font-bold italic truncate">
-                                    Phân loại: {Object.values(item.selectedOptions).join(', ')}
-                                  </p>
-                                )}
-                                <p className="text-xs text-gray-400 font-bold">{(item.product?.price || 0).toLocaleString('vi-VN')}đ x {item.quantity}</p>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-
                         {(() => {
-                          const orderReplies = allReviews.filter(
-                            (r: any) =>
-                              (r.orderId?.toString() === order.id?.toString() ||
-                                (order.orderCode && r.orderCode === order.orderCode)) &&
-                              Boolean(r.sellerReply?.text || r.sellerResponse)
-                          );
-                          if (orderReplies.length === 0) return null;
-                          const firstReply = orderReplies[0];
-                          const replyBody = firstReply.sellerReply?.text || firstReply.sellerResponse;
+                          const orderItems = Array.isArray(order.items) ? order.items : [];
+                          const orderKey = String(order.id);
+                          const hasMultipleItems = orderItems.length >= 2;
+                          const isExpanded = Boolean(expandedOrderIds[orderKey]);
+                          const visibleItems = hasMultipleItems && !isExpanded ? orderItems.slice(0, 1) : orderItems;
+
                           return (
-                            <div
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onViewOrderReview(order);
-                              }}
-                              className="mb-4 p-3.5 bg-amber-50/80 hover:bg-amber-50 rounded-2xl border border-amber-200/80 text-xs space-y-1 cursor-pointer transition-colors"
-                            >
-                              <div className="flex items-center justify-between gap-2 text-amber-900 font-black">
-                                <span>💌 Lời cảm ơn đánh giá từ Shop</span>
-                                {orderReplies.length > 1 && (
-                                  <span className="text-[10px] font-bold text-amber-700">
-                                    {orderReplies.length} phản hồi
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-gray-700 font-medium line-clamp-2">{replyBody}</p>
+                            <div className="space-y-3">
+                              {visibleItems.map((item: any, idx: number) => (
+                                <div key={idx} className="flex items-center gap-4">
+                                  <img src={item.product?.image || "https://picsum.photos/seed/placeholder/100/100"} className="w-12 h-12 rounded-xl object-cover border border-gray-100 shrink-0" />
+                                  <div className="flex-grow min-w-0">
+                                    <p className="text-sm font-bold text-gray-800 line-clamp-1">{item.product?.name || "Sản phẩm không xác định"}</p>
+                                    {item.selectedOptions && Object.keys(item.selectedOptions).length > 0 && (
+                                      <p className="text-[10px] text-primary-dark font-bold italic truncate">
+                                        Phân loại: {Object.values(item.selectedOptions).join(', ')}
+                                      </p>
+                                    )}
+                                    <p className="text-xs text-gray-400 font-bold">{(item.product?.price || 0).toLocaleString('vi-VN')}đ x {item.quantity}</p>
+                                  </div>
+                                </div>
+                              ))}
+                              {hasMultipleItems && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setExpandedOrderIds(prev => ({
+                                      ...prev,
+                                      [orderKey]: !prev[orderKey]
+                                    }));
+                                  }}
+                                  className="inline-flex items-center gap-1 text-xs font-black text-primary-dark hover:underline cursor-pointer pt-0.5"
+                                >
+                                  {isExpanded ? (
+                                    <>
+                                      <ChevronUp className="w-3.5 h-3.5" /> Thu gọn
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ChevronDown className="w-3.5 h-3.5" /> Xem thêm ({orderItems.length - 1} sản phẩm)
+                                    </>
+                                  )}
+                                </button>
+                              )}
                             </div>
                           );
                         })()}
 
-                        <div className="flex justify-between items-center pt-6 border-t">
+                        <div className="flex justify-between items-center pt-4 border-t">
                           <div className="text-sm font-black text-primary-dark">
                             Tổng cộng: {(Number(order.total) || 0).toLocaleString('vi-VN')}đ
                           </div>
                           <div className="flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
-                            {onOpenBankPayment && (order.customer?.paymentMethod === 'bank' || order.paymentMethod === 'bank') && !getOrderPaymentStatusInfo(order).isPaid && order.status !== 'Đã hủy' && (
+                            {onOpenBankPayment && isOnlinePaymentMethod(order.customer?.paymentMethod || order.paymentMethod) && !getOrderPaymentStatusInfo(order).isPaid && order.status !== 'Đã hủy' && (
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -272,19 +310,17 @@ export function MyOrdersModal({
                             )}
                             {(() => {
                               const existingReturnRequest = returnRequests.find(r => r.orderId?.toString() === order.id?.toString());
-                              const refDate = order.receivedAt || order.deliveredAt || order.createdAt;
-                              const refMs = toSafeMs(refDate);
-                              const daysPassed = refMs > 0 ? (Date.now() - refMs) / (1000 * 60 * 60 * 24) : 0;
-                              const isWithinReturnWindow = daysPassed <= 7;
-                              const isWithinReviewWindow = refMs > 0 ? daysPassed <= 7 : true;
-                              const isDelivered = order.status === 'Đã giao';
+                              const isDelivered = isReceiptConfirmedStatus(order.status);
+                              const returnAnchorMs = getOrderReturnAnchorMs(order);
+                              const isWithinReturnWindow = isWithinOrderReturnWindow(order, nowMs);
+                              const isWithinReviewWindow = isDelivered && returnAnchorMs > 0
+                                ? (nowMs - returnAnchorMs) <= RETURN_WINDOW_MS
+                                : false;
                               const isAwaitingShipping =
                                 order.status === 'Chờ giao hàng' ||
                                 order.status === 'Đang giao hàng' ||
                                 order.status === 'Đang giao';
-                              const isShopMarkedDelivered =
-                                order.status === 'Đã giao đơn hàng' ||
-                                order.status === 'Đã giao hàng';
+                              const isShopMarkedDelivered = isAwaitingReceiptConfirmation(order);
                               const canReorderCancelled =
                                 order.status === 'Đã hủy' ||
                                 order.status === 'Giao không thành công' ||
@@ -400,17 +436,6 @@ export function MyOrdersModal({
                                       title="Mua lại các sản phẩm trong đơn hàng này"
                                     >
                                       <RefreshCw className="w-3.5 h-3.5" /> Mua lại
-                                    </button>
-                                  )}
-                                  {!isDelivered && (
-                                    <button
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onOpenOrderDetail(order);
-                                      }}
-                                      className="px-4 py-2 text-xs font-black text-primary-dark hover:bg-primary-light/20 transition-all rounded-xl"
-                                    >
-                                      Chi tiết
                                     </button>
                                   )}
                                 </>

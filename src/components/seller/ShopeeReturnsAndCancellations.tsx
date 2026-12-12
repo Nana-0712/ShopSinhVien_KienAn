@@ -86,7 +86,7 @@ export const ShopeeReturnsAndCancellations: React.FC<ShopeeReturnsAndCancellatio
           phone: buyerPhone,
           address: relatedOrder.customer?.address || relatedOrder.customer?.fullAddress || req.address || 'Hải Phòng',
           fullAddress: relatedOrder.customer?.fullAddress || relatedOrder.customer?.address || req.address || 'Hải Phòng',
-          paymentMethod: relatedOrder.customer?.paymentMethod || req.refundMethod || 'Ví Chibi',
+          paymentMethod: relatedOrder.customer?.paymentMethod || req.refundMethod || 'Chuyển khoản ngân hàng',
           shippingMethod: relatedOrder.customer?.shippingMethod || 'standard',
           ...(relatedOrder.customer || {})
         },
@@ -109,7 +109,8 @@ export const ShopeeReturnsAndCancellations: React.FC<ShopeeReturnsAndCancellatio
         proofVideo: req.proofVideo || '',
         proofLink: req.proofLink || req.proofImage || '',
         refundAmount: req.refundAmount || relatedOrder.total || prod.price || 0,
-        refundMethod: req.refundMethod || 'Ví Chibi / Chuyển khoản',
+        refundMethod: req.refundMethod || 'Chuyển khoản ngân hàng',
+        refundBankInfo: req.refundBankInfo || null,
         returnRequestStatus: req.status || 'Chờ bạn xác nhận hoàn tiền',
         adminNote: req.adminNote || req.rejectReason || '',
         rawReturnRequest: req
@@ -140,7 +141,8 @@ export const ShopeeReturnsAndCancellations: React.FC<ShopeeReturnsAndCancellatio
         proofImages: Array.isArray(req.proofImages) && req.proofImages.length > 0 ? req.proofImages : (req.proofImage ? [req.proofImage] : []),
         proofVideo: req.proofVideo || '',
         proofNotes: req.notes || req.details || '',
-        refundMethod: req.refundMethod || 'Ví Chibi / Chuyển khoản',
+        refundMethod: req.refundMethod || 'Chuyển khoản ngân hàng',
+        refundBankInfo: req.refundBankInfo || null,
         adjustReason: req.rejectReason || '-',
         solution: 'Trả hàng & Hoàn tiền',
         status: req.status || 'Chờ bạn xác nhận hoàn tiền',
@@ -297,7 +299,11 @@ export const ShopeeReturnsAndCancellations: React.FC<ShopeeReturnsAndCancellatio
         const matchRet = item.returnCode?.toLowerCase().includes(q);
         const matchBuyer = item.buyerName?.toLowerCase().includes(q) || item.buyerPhone?.includes(q);
         const matchProd = item.product?.name?.toLowerCase().includes(q);
-        if (!matchCode && !matchRet && !matchBuyer && !matchProd) return false;
+        const matchBank =
+          item.refundBankInfo?.accountNumber?.toLowerCase().includes(q) ||
+          item.refundBankInfo?.bankName?.toLowerCase().includes(q) ||
+          item.refundBankInfo?.accountHolder?.toLowerCase().includes(q);
+        if (!matchCode && !matchRet && !matchBuyer && !matchProd && !matchBank) return false;
       }
 
       return true;
@@ -535,13 +541,65 @@ export const ShopeeReturnsAndCancellations: React.FC<ShopeeReturnsAndCancellatio
                 </div>
 
                 {/* Refund & Reason Info */}
-                <div className="md:col-span-5 space-y-1.5">
+                <div className="md:col-span-5 space-y-2">
                   <div className="flex items-center gap-2 text-xs">
                     <span className="font-bold text-gray-500">Số tiền hoàn:</span>
                     <span className="font-black text-[#ee4d2d] text-sm">
                       {Number(item.refundAmount || 0).toLocaleString('vi-VN')} đ
                     </span>
                   </div>
+
+                  {item.type === 'return' && (
+                    item.refundBankInfo ? (
+                      <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2 pb-1 border-b border-emerald-200/60">
+                          <span className="font-black text-emerald-900 uppercase text-[10px] tracking-wider">
+                            Thông tin tài khoản nhận tiền hoàn
+                          </span>
+                          <span className="text-[10px] font-bold text-emerald-700 bg-white px-2 py-0.5 rounded-full border border-emerald-200">
+                            Hoàn thủ công
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-gray-600 font-medium">Chuyển khoản qua:</span>
+                          <span className="font-black text-gray-900">{item.refundBankInfo.bankName}</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-gray-600 font-medium">Số tài khoản:</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-black text-emerald-800">{item.refundBankInfo.accountNumber}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(item.refundBankInfo.accountNumber)}
+                              className="text-emerald-700 hover:text-emerald-900 p-0.5 rounded hover:bg-emerald-100 cursor-pointer"
+                              title="Sao chép số tài khoản"
+                            >
+                              {copiedId === item.refundBankInfo.accountNumber ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-gray-600 font-medium">Tên tài khoản:</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-black uppercase text-gray-900">{item.refundBankInfo.accountHolder}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(item.refundBankInfo.accountHolder)}
+                              className="text-emerald-700 hover:text-emerald-900 p-0.5 rounded hover:bg-emerald-100 cursor-pointer"
+                              title="Sao chép tên tài khoản"
+                            >
+                              {copiedId === item.refundBankInfo.accountHolder ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="font-bold text-gray-500">Phương thức hoàn:</span>
+                        <span className="font-bold text-gray-800">{item.refundMethod || 'Chuyển khoản ngân hàng'}</span>
+                      </div>
+                    )
+                  )}
 
                   <div className="text-xs space-y-1">
                     <div className="flex flex-wrap items-center gap-2">

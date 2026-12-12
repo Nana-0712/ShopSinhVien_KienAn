@@ -15,7 +15,7 @@ export const CustomerTierView: React.FC<CustomerTierViewProps> = ({
 }) => {
   // Calculate total spent from completed orders
   const completedOrders = orders.filter(
-    o => o.userId === user?.uid && (o.status === 'Đã giao' || o.status === 'Đã giao đơn hàng')
+    o => o.userId === user?.uid && (o.status === 'Đã giao' || o.status === 'Đã giao hàng' || o.status === 'Đã giao đơn hàng')
   );
 
   const totalSpent = completedOrders.reduce((sum, o) => sum + (o.total || 0), 0);

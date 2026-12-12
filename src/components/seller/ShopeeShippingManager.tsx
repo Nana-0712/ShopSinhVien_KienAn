@@ -22,6 +22,13 @@ import {
 } from '../../data/provinces';
 import { mergeShippingConfig } from '../../utils/shippingDistance';
 import { safeSetItem } from '../../utils/storage';
+import {
+  RECEIPT_CONFIRM_WINDOW_MS,
+  isAwaitingReceiptConfirmation,
+  isReceiptConfirmedStatus,
+  getOrderReceiptDeadlineMs,
+  formatReceiptCountdown
+} from '../../utils/orderHelpers';
 
 export type { ShippingMethodItem, ShippingConfig };
 export { DEFAULT_SHIPPING_CONFIG };
@@ -63,6 +70,20 @@ export const ShopeeShippingManager: React.FC<ShopeeShippingManagerProps> = ({
   const [failedModalOrder, setFailedModalOrder] = useState<any | null>(null);
   const [failedReason, setFailedReason] = useState<string>('Khách từ chối nhận (Boom hàng)');
   const [customReasonNote, setCustomReasonNote] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const hasAwaitingReceiptOrders = useMemo(
+    () => orders.some(o => isAwaitingReceiptConfirmation(o)),
+    [orders]
+  );
+
+  React.useEffect(() => {
+    if (!hasAwaitingReceiptOrders) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasAwaitingReceiptOrders]);
 
   // Update local config when prop changes
   React.useEffect(() => {
@@ -131,7 +152,7 @@ export const ShopeeShippingManager: React.FC<ShopeeShippingManagerProps> = ({
       o.status === 'Đang giao' ||
       o.status === 'Chờ giao hàng' ||
       o.status === 'Đã giao đơn hàng' ||
-      o.status === 'Đã giao' ||
+      isReceiptConfirmedStatus(o.status) ||
       o.status === 'Giao không thành công' ||
       Boolean(o.isBoomed)
     );
@@ -154,7 +175,7 @@ export const ShopeeShippingManager: React.FC<ShopeeShippingManagerProps> = ({
       // Status filter
       if (filterStatus === 'all') return true;
       if (filterStatus === 'shipping') return order.status === 'Đang giao hàng' || order.status === 'Đang giao' || order.status === 'Chờ giao hàng';
-      if (filterStatus === 'delivered') return order.status === 'Đã giao đơn hàng' || order.status === 'Đã giao';
+      if (filterStatus === 'delivered') return order.status === 'Đã giao đơn hàng' || isReceiptConfirmedStatus(order.status);
       if (filterStatus === 'failed') return order.status === 'Giao không thành công' || order.isBoomed;
       return true;
     }).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
@@ -165,7 +186,7 @@ export const ShopeeShippingManager: React.FC<ShopeeShippingManagerProps> = ({
     return {
       all: handedOverOrders.length,
       shipping: handedOverOrders.filter(o => o.status === 'Đang giao hàng' || o.status === 'Đang giao' || o.status === 'Chờ giao hàng').length,
-      delivered: handedOverOrders.filter(o => o.status === 'Đã giao đơn hàng' || o.status === 'Đã giao').length,
+      delivered: handedOverOrders.filter(o => o.status === 'Đã giao đơn hàng' || isReceiptConfirmedStatus(o.status)).length,
       failed: handedOverOrders.filter(o => o.status === 'Giao không thành công' || o.isBoomed).length,
     };
   }, [handedOverOrders]);
@@ -173,10 +194,12 @@ export const ShopeeShippingManager: React.FC<ShopeeShippingManagerProps> = ({
   // Mark successful delivery
   const handleMarkDelivered = async (order: any) => {
     if (!canEditManage) return;
-    const nowIso = new Date().toISOString();
+    const nowMsVal = Date.now();
+    const nowIso = new Date(nowMsVal).toISOString();
     await onUpdateOrderStatus(order.id, {
       status: 'Đã giao đơn hàng',
       deliveredAt: nowIso,
+      confirmReceiptDeadlineAt: new Date(nowMsVal + RECEIPT_CONFIRM_WINDOW_MS).toISOString(),
       shippingCarrier: order.shippingCarrier || 'SPX'
     });
   };
@@ -309,7 +332,7 @@ export const ShopeeShippingManager: React.FC<ShopeeShippingManagerProps> = ({
                   </thead>
                   <tbody className="divide-y divide-gray-100 text-xs font-medium">
                     {filteredOrders.map(order => {
-                      const isDelivered = order.status === 'Đã giao đơn hàng' || order.status === 'Đã giao';
+                      const isDelivered = order.status === 'Đã giao đơn hàng' || isReceiptConfirmedStatus(order.status);
                       const isBoomed = order.status === 'Giao không thành công' || order.isBoomed;
                       const isShipping = order.status === 'Đang giao hàng' || order.status === 'Chờ giao hàng';
                       const isPickup = order.status === 'Chờ lấy hàng';
@@ -411,9 +434,26 @@ export const ShopeeShippingManager: React.FC<ShopeeShippingManagerProps> = ({
                                   )}
                                 </div>
                               ) : isDelivered ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-700 border border-emerald-200">
-                                  <CheckCircle2 className="w-3 h-3" /> {order.status === 'Đã giao' ? 'Đã nhận hàng (Hoàn tất)' : 'Đã giao hàng (Chờ xác nhận)'}
-                                </span>
+                                <div className="space-y-1">
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-700 border border-emerald-200">
+                                    <CheckCircle2 className="w-3 h-3" />{' '}
+                                    {order.status === 'Đã giao'
+                                      ? 'Đã nhận hàng (Hoàn tất)'
+                                      : order.status === 'Đã giao hàng'
+                                      ? 'Đã giao hàng (Tự động xác nhận)'
+                                      : 'Đã giao hàng (Chờ xác nhận)'}
+                                  </span>
+                                  {isAwaitingReceiptConfirmation(order) && (() => {
+                                    const dl = getOrderReceiptDeadlineMs(order);
+                                    const cd = dl > 0 ? formatReceiptCountdown(dl, nowMs) : '';
+                                    if (!cd) return null;
+                                    return (
+                                      <p className="text-[10px] text-amber-700 font-bold">
+                                        Đếm ngược 24h: còn {cd}
+                                      </p>
+                                    );
+                                  })()}
+                                </div>
                               ) : isShipping ? (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-blue-100 text-blue-700 border border-blue-200 animate-pulse">
                                   <Truck className="w-3 h-3" /> Đang giao hàng

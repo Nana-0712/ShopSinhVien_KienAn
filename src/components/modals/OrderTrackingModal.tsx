@@ -1,9 +1,15 @@
-import type { Dispatch, SetStateAction } from "react";
-import { Truck, X, Search, ShieldCheck, Package, Info, Copy, Check, QrCode, RefreshCw, Smartphone, Zap, AlertCircle } from "lucide-react";
+import { useState, useEffect, type Dispatch, type SetStateAction } from "react";
+import { Truck, X, Search, ShieldCheck, Package, Info, Copy, Check, QrCode, RefreshCw, Smartphone, Zap, AlertCircle, Clock } from "lucide-react";
 import { motion } from "../../lib/motion";
 import { formatSafeDateTime, cleanImageUrl } from "../../utils/helpers";
 import { isPlainObject, safeGetJsonArray } from "../../utils/storage";
 import { getOrderPaymentStatusInfo, getPaymentMethodLabel, isOnlinePaymentMethod } from "../../utils/payment";
+import {
+  isAwaitingReceiptConfirmation,
+  isReceiptConfirmedStatus,
+  getOrderReceiptDeadlineMs,
+  formatReceiptCountdown
+} from "../../utils/orderHelpers";
 
 export interface GuestTrackingVerificationState {
   mode: 'phone_otp' | 'order_phone_confirm';
@@ -63,6 +69,17 @@ export function OrderTrackingModal({
   onVerifyTrackingAccess,
   onResendTrackingOtp
 }: OrderTrackingModalProps) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const hasAwaitingConfirm = orderTrackingResults.some((o) => isAwaitingReceiptConfirmation(o));
+
+  useEffect(() => {
+    if (!hasAwaitingConfirm) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasAwaitingConfirm]);
+
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="absolute inset-0 bg-black/60 backdrop-blur-md" />
@@ -420,13 +437,15 @@ export function OrderTrackingModal({
                       </div>
 
                   {orderTrackingResults.map((order) => {
-                    const isDelivered = order.status === 'Đã giao';
+                    const isDelivered = isReceiptConfirmedStatus(order.status);
                     const isInTransit = order.status === 'Chờ giao hàng' || order.status === 'Đang giao hàng' || order.status === 'Đang giao';
-                    const isShopMarkedDelivered = order.status === 'Đã giao đơn hàng' || order.status === 'Đã giao hàng';
+                    const isShopMarkedDelivered = isAwaitingReceiptConfirmation(order);
                     const isShipping = isInTransit || isShopMarkedDelivered;
                     const isProcessing = order.status === 'Chờ lấy hàng';
                     const isPending = order.status === 'Chờ xác nhận';
                     const isCancelled = order.status === 'Đã hủy';
+                    const receiptDeadlineMs = isShopMarkedDelivered ? getOrderReceiptDeadlineMs(order) : 0;
+                    const countdownText = receiptDeadlineMs > 0 ? formatReceiptCountdown(receiptDeadlineMs, nowMs) : '';
 
                     return (
                       <div key={order.id} className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 space-y-6">
@@ -451,7 +470,7 @@ export function OrderTrackingModal({
                             </p>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-col items-end gap-1">
                             <span className={`px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-wider ${
                               isDelivered ? 'bg-emerald-100 text-emerald-700' :
                               isCancelled ? 'bg-red-100 text-red-700' :
@@ -459,8 +478,13 @@ export function OrderTrackingModal({
                               isProcessing ? 'bg-indigo-100 text-indigo-700' :
                               'bg-amber-100 text-amber-700'
                             }`}>
-                              {isShipping ? 'Đang giao hàng' : order.status}
+                              {isShopMarkedDelivered ? 'Đã giao - Chờ xác nhận' : isShipping ? 'Đang giao hàng' : order.status}
                             </span>
+                            {isShopMarkedDelivered && countdownText && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
+                                <Clock className="w-3 h-3" /> Tự động xác nhận Đã giao hàng sau {countdownText}
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -573,7 +597,7 @@ export function OrderTrackingModal({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
-                            {(order.customer?.paymentMethod === 'bank' || order.paymentMethod === 'bank') && !getOrderPaymentStatusInfo(order).isPaid && !isCancelled && (
+                            {isOnlinePaymentMethod(order.customer?.paymentMethod || order.paymentMethod) && !getOrderPaymentStatusInfo(order).isPaid && !isCancelled && (
                               <>
                                 {onOpenBankPayment && (
                                   <button

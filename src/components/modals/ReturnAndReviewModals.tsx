@@ -1,8 +1,17 @@
 import type { Dispatch, SetStateAction } from "react";
-import { X, Star, Check, Camera, Plus, Eye, Video, CheckCircle2, ExternalLink, Play } from "lucide-react";
+import { X, Star, Check, Camera, Plus, Eye, Video, CheckCircle2, ExternalLink, Play, Building2, AlertCircle } from "lucide-react";
 import { motion, AnimatePresence } from "../../lib/motion";
 import { Product } from "../../constants";
 import { formatSafeDate, formatSafeDateTime } from "../../utils/helpers";
+import { VIETNAM_BANKS } from "../../utils/payment";
+import { RETURN_WINDOW_MS, getOrderReturnAnchorMs } from "../../utils/orderHelpers";
+
+export interface ReturnBankFormErrors {
+  bankCode?: string;
+  bankName?: string;
+  accountNumber?: string;
+  accountHolder?: string;
+}
 
 interface ReturnAndReviewModalsProps {
   showProductReviewSelector: any;
@@ -30,6 +39,16 @@ interface ReturnAndReviewModalsProps {
   setReturnProofVideo: Dispatch<SetStateAction<string>>;
   returnRefundMethod: string;
   setReturnRefundMethod: Dispatch<SetStateAction<string>>;
+  returnRefundBankCode: string;
+  setReturnRefundBankCode: Dispatch<SetStateAction<string>>;
+  returnRefundBankName: string;
+  setReturnRefundBankName: Dispatch<SetStateAction<string>>;
+  returnRefundAccountNumber: string;
+  setReturnRefundAccountNumber: Dispatch<SetStateAction<string>>;
+  returnRefundAccountHolder: string;
+  setReturnRefundAccountHolder: Dispatch<SetStateAction<string>>;
+  returnBankFormErrors?: ReturnBankFormErrors;
+  setReturnBankFormErrors?: Dispatch<SetStateAction<ReturnBankFormErrors>>;
   user: any;
   handleSubmitReturnRequest: () => void;
   showReturnDetailModal: any;
@@ -66,6 +85,16 @@ export function ReturnAndReviewModals({
   setReturnProofVideo,
   returnRefundMethod,
   setReturnRefundMethod,
+  returnRefundBankCode,
+  setReturnRefundBankCode,
+  returnRefundBankName,
+  setReturnRefundBankName,
+  returnRefundAccountNumber,
+  setReturnRefundAccountNumber,
+  returnRefundAccountHolder,
+  setReturnRefundAccountHolder,
+  returnBankFormErrors = {},
+  setReturnBankFormErrors,
   user,
   handleSubmitReturnRequest,
   showReturnDetailModal,
@@ -75,6 +104,9 @@ export function ReturnAndReviewModals({
   previewImageModal,
   setPreviewImageModal
 }: ReturnAndReviewModalsProps) {
+  void returnRefundMethod;
+  void setReturnRefundMethod;
+  void user;
   return (
     <>
       {/* Product Review Selector Modal */}
@@ -158,9 +190,8 @@ export function ReturnAndReviewModals({
                           )}
                         </div>
                       ) : (() => {
-                        const refDate = showProductReviewSelector.receivedAt || showProductReviewSelector.deliveredAt || showProductReviewSelector.createdAt;
-                        const refMs = refDate ? new Date(refDate).getTime() : 0;
-                        const isExpired = refMs > 0 && (Date.now() - refMs) > (7 * 24 * 60 * 60 * 1000);
+                        const refMs = getOrderReturnAnchorMs(showProductReviewSelector);
+                        const isExpired = refMs > 0 && (Date.now() - refMs) > RETURN_WINDOW_MS;
                         if (isExpired) {
                           return (
                             <span className="px-3 py-1 bg-gray-100 text-gray-400 rounded-full text-[10px] font-black uppercase tracking-widest flex-shrink-0">
@@ -365,32 +396,6 @@ export function ReturnAndReviewModals({
                         <Camera className="w-3.5 h-3.5 text-orange-600" />
                         Ảnh minh chứng ({returnProofImages.length}/5 ảnh):
                       </span>
-                      {returnProofImages.length < 5 && (
-                        <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (returnProofImages.length < 5) {
-                                setReturnProofImages(prev => [...prev, "https://images.unsplash.com/photo-1583485088034-697b5bc54ccd?auto=format&fit=crop&w=600&q=80"]);
-                              }
-                            }}
-                            className="text-[10px] text-orange-600 hover:bg-orange-100 font-bold px-2 py-0.5 rounded-lg border border-orange-200 transition-colors cursor-pointer"
-                          >
-                            + Ảnh mẫu 1
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (returnProofImages.length < 5) {
-                                setReturnProofImages(prev => [...prev, "https://images.unsplash.com/photo-1579783902614-a3fb3927b675?auto=format&fit=crop&w=600&q=80"]);
-                              }
-                            }}
-                            className="text-[10px] text-orange-600 hover:bg-orange-100 font-bold px-2 py-0.5 rounded-lg border border-orange-200 transition-colors cursor-pointer"
-                          >
-                            + Ảnh mẫu 2
-                          </button>
-                        </div>
-                      )}
                     </div>
 
                     {returnProofImages.length < 5 && (
@@ -473,15 +478,6 @@ export function ReturnAndReviewModals({
                         <Video className="w-3.5 h-3.5 text-red-600" />
                         Video minh chứng (Tối đa 1 video khui kiện/lỗi):
                       </span>
-                      {!returnProofVideo && (
-                        <button
-                          type="button"
-                          onClick={() => setReturnProofVideo("https://www.youtube.com/watch?v=dQw4w9WgXcQ")}
-                          className="text-[10px] text-red-600 hover:bg-red-50 font-bold px-2 py-0.5 rounded-lg border border-red-200 transition-colors cursor-pointer"
-                        >
-                          + Video YouTube mẫu
-                        </button>
-                      )}
                     </div>
 
                     <div className="relative">
@@ -564,31 +560,143 @@ export function ReturnAndReviewModals({
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-sm font-black text-gray-700 mb-3">5. Phương thức hoàn tiền 💰</label>
-                  <div className="flex flex-col gap-2">
-                    {[
-                      ...(user ? [{ id: "Ví Chibi", title: "Hoàn vào Ví Chibi", desc: "Tích hợp số dư trực tiếp trong ví tài khoản mua sắm." }] : []),
-                      { id: "Chuyển khoản", title: "Hoàn qua Chuyển khoản ngân hàng", desc: "Nhận tiền trực tiếp qua số tài khoản bạn cung cấp." },
-                      { id: "Thanh toán ban đầu", title: "Hoàn theo phương thức ban đầu", desc: "Hoàn lại theo cách bạn đã thanh toán cho đơn hàng." }
-                    ].map((method) => {
-                      const isSelected = returnRefundMethod === method.id;
-                      return (
-                        <div
-                          key={method.id}
-                          onClick={() => setReturnRefundMethod(method.id)}
-                          className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-start gap-3 ${isSelected ? 'border-primary bg-primary-light/10 shadow-sm' : 'border-gray-100 bg-gray-50'}`}
-                        >
-                          <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex items-center justify-center ${isSelected ? 'border-primary text-primary' : 'border-gray-300'}`}>
-                            {isSelected && <div className="w-2.5 h-2.5 bg-primary rounded-full" />}
-                          </div>
-                          <div>
-                            <p className="text-sm font-black text-gray-800">{method.title}</p>
-                            <p className="text-[10px] text-gray-400 font-bold">{method.desc}</p>
-                          </div>
-                        </div>
-                      );
-                    })}
+                <div className="space-y-4 bg-gray-50 p-5 rounded-3xl border border-gray-200/80">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-sm font-black text-gray-800 flex items-center gap-2">
+                      <Building2 className="w-4 h-4 text-primary-dark" />
+                      <span>5. Thông tin tài khoản nhận tiền hoàn 💰</span>
+                    </label>
+                    <span className="text-[10px] bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-full font-black uppercase tracking-wider">
+                      Bắt buộc
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-gray-500 font-medium">
+                    Tiền hoàn sẽ được chuyển khoản trực tiếp vào tài khoản ngân hàng bạn cung cấp bên dưới.
+                  </p>
+
+                  <div className="space-y-3.5">
+                    <div>
+                      <label className="block text-xs font-black text-gray-700 mb-1.5">
+                        1. Chuyển khoản qua (Ngân hàng tại Việt Nam) <span className="text-red-500">*</span>
+                      </label>
+                      <select
+                        value={returnRefundBankCode}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setReturnRefundBankCode(val);
+                          const matched = VIETNAM_BANKS.find(b => b.bin === val);
+                          if (matched && matched.bin !== "OTHER") {
+                            setReturnRefundBankName(matched.shortName);
+                          } else if (val !== "OTHER") {
+                            setReturnRefundBankName("");
+                          } else {
+                            setReturnRefundBankName("");
+                          }
+                          setReturnBankFormErrors?.(prev => ({ ...prev, bankCode: undefined, bankName: undefined }));
+                        }}
+                        className={`w-full px-4 py-3 rounded-2xl bg-white border-2 outline-none font-bold text-xs text-gray-800 transition-all ${
+                          returnBankFormErrors.bankCode
+                            ? 'border-red-400 focus:border-red-500'
+                            : 'border-gray-200 focus:border-primary-light'
+                        }`}
+                      >
+                        <option value="">-- Chọn ngân hàng tại Việt Nam --</option>
+                        {VIETNAM_BANKS.map((bank) => (
+                          <option key={bank.bin} value={bank.bin}>
+                            {bank.shortName} {bank.bin !== "OTHER" ? `- ${bank.name}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                      {returnBankFormErrors.bankCode && (
+                        <p className="text-[11px] text-red-600 font-bold mt-1 flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{returnBankFormErrors.bankCode}</span>
+                        </p>
+                      )}
+                    </div>
+
+                    {returnRefundBankCode === "OTHER" && (
+                      <div>
+                        <label className="block text-xs font-black text-gray-700 mb-1.5">
+                          Tên ngân hàng tại Việt Nam <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={returnRefundBankName}
+                          onChange={(e) => {
+                            setReturnRefundBankName(e.target.value);
+                            setReturnBankFormErrors?.(prev => ({ ...prev, bankName: undefined }));
+                          }}
+                          placeholder="Ví dụ: Ngân hàng Đông Á (DongA Bank), GPBank..."
+                          className={`w-full px-4 py-3 rounded-2xl bg-white border-2 outline-none font-bold text-xs text-gray-800 transition-all ${
+                            returnBankFormErrors.bankName
+                              ? 'border-red-400 focus:border-red-500'
+                              : 'border-gray-200 focus:border-primary-light'
+                          }`}
+                        />
+                        {returnBankFormErrors.bankName && (
+                          <p className="text-[11px] text-red-600 font-bold mt-1 flex items-center gap-1">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{returnBankFormErrors.bankName}</span>
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-black text-gray-700 mb-1.5">
+                          2. Số tài khoản <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="text"
+                          value={returnRefundAccountNumber}
+                          onChange={(e) => {
+                            setReturnRefundAccountNumber(e.target.value);
+                            setReturnBankFormErrors?.(prev => ({ ...prev, accountNumber: undefined }));
+                          }}
+                          placeholder="Nhập số tài khoản..."
+                          className={`w-full px-4 py-3 rounded-2xl bg-white border-2 outline-none font-mono font-black text-xs text-gray-900 transition-all ${
+                            returnBankFormErrors.accountNumber
+                              ? 'border-red-400 focus:border-red-500'
+                              : 'border-gray-200 focus:border-primary-light'
+                          }`}
+                        />
+                        {returnBankFormErrors.accountNumber && (
+                          <p className="text-[11px] text-red-600 font-bold mt-1 flex items-center gap-1">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{returnBankFormErrors.accountNumber}</span>
+                          </p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-black text-gray-700 mb-1.5">
+                          3. Tên tài khoản <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={returnRefundAccountHolder}
+                          onChange={(e) => {
+                            setReturnRefundAccountHolder(e.target.value);
+                            setReturnBankFormErrors?.(prev => ({ ...prev, accountHolder: undefined }));
+                          }}
+                          placeholder="VD: NGUYEN VAN A"
+                          className={`w-full px-4 py-3 rounded-2xl bg-white border-2 outline-none font-bold uppercase text-xs text-gray-900 transition-all ${
+                            returnBankFormErrors.accountHolder
+                              ? 'border-red-400 focus:border-red-500'
+                              : 'border-gray-200 focus:border-primary-light'
+                          }`}
+                        />
+                        {returnBankFormErrors.accountHolder && (
+                          <p className="text-[11px] text-red-600 font-bold mt-1 flex items-center gap-1">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{returnBankFormErrors.accountHolder}</span>
+                          </p>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -683,11 +791,27 @@ export function ReturnAndReviewModals({
                     )}
                   </div>
 
-                  <div className="border hover:shadow-sm transition-shadow p-5 rounded-2xl flex justify-between items-center">
+                  <div className="border hover:shadow-sm transition-shadow p-5 rounded-2xl space-y-2.5">
                     <div>
-                      <p className="text-xs text-gray-400 font-extrabold uppercase mb-1">Phương thức nhận tiền hoàn</p>
-                      <p className="text-sm font-black text-primary-dark">{showReturnDetailModal.refundMethod}</p>
+                      <p className="text-xs text-gray-400 font-extrabold uppercase mb-1">Thông tin nhận tiền hoàn</p>
+                      <p className="text-sm font-black text-primary-dark">{showReturnDetailModal.refundMethod || 'Chuyển khoản ngân hàng'}</p>
                     </div>
+                    {showReturnDetailModal.refundBankInfo && (
+                      <div className="bg-gray-50 rounded-xl p-3.5 border border-gray-100 space-y-1 text-xs">
+                        <div className="flex justify-between gap-3">
+                          <span className="text-gray-500 font-bold">Chuyển khoản qua:</span>
+                          <span className="font-black text-gray-900 text-right">{showReturnDetailModal.refundBankInfo.bankName}</span>
+                        </div>
+                        <div className="flex justify-between gap-3">
+                          <span className="text-gray-500 font-bold">Số tài khoản:</span>
+                          <span className="font-mono font-black text-gray-900 text-right">{showReturnDetailModal.refundBankInfo.accountNumber}</span>
+                        </div>
+                        <div className="flex justify-between gap-3">
+                          <span className="text-gray-500 font-bold">Tên tài khoản:</span>
+                          <span className="font-black uppercase text-gray-900 text-right">{showReturnDetailModal.refundBankInfo.accountHolder}</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {((showReturnDetailModal.proofImages && showReturnDetailModal.proofImages.length > 0) || showReturnDetailModal.proofImage || showReturnDetailModal.proofVideo) && (

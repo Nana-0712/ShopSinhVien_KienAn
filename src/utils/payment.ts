@@ -26,6 +26,18 @@ export const VIETNAM_BANKS: VietnamBankInfo[] = [
   { code: "LPB", bin: "970449", shortName: "LPBank", name: "Ngân hàng TMCP Lộc Phát Việt Nam (LPBank)" },
   { code: "CAKE", bin: "546034", shortName: "CAKE", name: "Ngân hàng số CAKE by VPBank" },
   { code: "TIMO", bin: "963388", shortName: "Timo", name: "Ngân hàng số Timo by Ban Viet Bank" },
+  { code: "EIB", bin: "970431", shortName: "Eximbank", name: "Ngân hàng TMCP Xuất Nhập khẩu Việt Nam (Eximbank)" },
+  { code: "SEAB", bin: "970440", shortName: "SeABank", name: "Ngân hàng TMCP Đông Nam Á (SeABank)" },
+  { code: "NAB", bin: "970428", shortName: "Nam A Bank", name: "Ngân hàng TMCP Nam Á (Nam A Bank)" },
+  { code: "BAB", bin: "970409", shortName: "Bac A Bank", name: "Ngân hàng TMCP Bắc Á (Bac A Bank)" },
+  { code: "ABB", bin: "970425", shortName: "ABBank", name: "Ngân hàng TMCP An Bình (ABBank)" },
+  { code: "BVB", bin: "970454", shortName: "BVBank", name: "Ngân hàng TMCP Bản Việt (BVBank)" },
+  { code: "PVCB", bin: "970412", shortName: "PVcomBank", name: "Ngân hàng TMCP Đại Chúng Việt Nam (PVcomBank)" },
+  { code: "KLB", bin: "970452", shortName: "KienlongBank", name: "Ngân hàng TMCP Kiên Long (KienlongBank)" },
+  { code: "VIETBANK", bin: "970433", shortName: "VietBank", name: "Ngân hàng TMCP Việt Nam Thương Tín (VietBank)" },
+  { code: "NCB", bin: "970419", shortName: "NCB", name: "Ngân hàng TMCP Quốc Dân (NCB)" },
+  { code: "SHBVN", bin: "970424", shortName: "Shinhan Bank", name: "Ngân hàng TNHH MTV Shinhan Việt Nam" },
+  { code: "WVN", bin: "970457", shortName: "Woori Bank", name: "Ngân hàng TNHH MTV Woori Việt Nam" },
   { code: "OTHER", bin: "OTHER", shortName: "Ngân hàng khác", name: "Ngân hàng khác (Nhập tên thủ công)" }
 ];
 

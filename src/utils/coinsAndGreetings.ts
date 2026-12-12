@@ -627,7 +627,7 @@ export function resolveNextUnseenGreetingLetter(params: {
   // 3. Thăng hạng thành viên VIP (Bạc, Vàng, Kim Cương)
   const completedSpent = (orders || []).reduce((sum, o) => {
     if (!o || String(o.userId || '') !== String(user.uid)) return sum;
-    if (o.status !== 'Đã giao' && o.status !== 'Đã giao đơn hàng') return sum;
+    if (o.status !== 'Đã giao' && o.status !== 'Đã giao hàng' && o.status !== 'Đã giao đơn hàng') return sum;
     return sum + (Number(o.total) || 0);
   }, 0);
   const tierKey = resolveCustomerTierKey(completedSpent, tierThresholds);
